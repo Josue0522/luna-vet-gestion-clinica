@@ -1,0 +1,16 @@
+server:
+  address: 127.0.0.1
+  servlet:
+    session:
+      timeout: 8h
+      cookie:
+        http-only: true
+        same-site: lax
+
+spring:
+  flyway:
+    # La BD local ya recibió V1 manualmente. En una base vacía Flyway ejecuta V1.
+    # En una base preexistente sin historial, se registra la versión 1 como baseline.
+    baseline-on-migrate: true
+    baseline-version: 1
+    baseline-description: Esquema local LUNA Vet V1

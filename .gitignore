@@ -1,0 +1,22 @@
+node_modules/
+dist/
+.angular/
+out-tsc/
+coverage/
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.log
+.env
+.env.*
+!.env.example
+target/
+*.class
+.DS_Store
+Thumbs.db
+
+# Datos de clínicas, documentos de trabajo y artefactos locales.
+# No subir CSV fuente ni perfiles temporales del navegador.
+/outputs/
+/tmp/
+/FICHA_LunaVet_completada*.docx

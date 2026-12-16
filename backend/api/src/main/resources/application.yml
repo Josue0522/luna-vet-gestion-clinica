@@ -1,0 +1,23 @@
+spring:
+  application:
+    name: luna-vet-api
+  datasource:
+    url: ${LUNAVET_DB_URL:jdbc:postgresql://127.0.0.1:5432/luna_vet}
+    username: ${LUNAVET_DB_USERNAME:postgres}
+    password: ${LUNAVET_DB_PASSWORD:}
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 13MB
+
+server:
+  port: ${SERVER_PORT:8080}
+
+lunavet:
+  ai:
+    ollama:
+      url: ${OLLAMA_URL:http://127.0.0.1:11434/api/chat}
+      model: ${OLLAMA_MODEL:qwen3-vl:8b}
