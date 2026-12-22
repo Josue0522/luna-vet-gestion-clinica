@@ -57,6 +57,8 @@ const WEEKDAYS = [
       <p *ngIf="loadError()" class="field-error schedule-settings-error" role="alert">{{loadError()}}</p>
 
       <form *ngIf="!loading() && !loadError()" (ngSubmit)="save()" class="schedule-settings-form">
+        <p *ngIf="!clinics.isAdmin()" class="muted">Consulta el horario de la clínica. Solo una persona administradora puede editarlo.</p>
+        <fieldset class="schedule-role-fields" [disabled]="!clinics.isAdmin()">
         <section class="dashboard-panel schedule-settings-panel">
           <div class="schedule-panel-heading">
             <div class="schedule-panel-icon"><svg lucideCalendarClock [size]="19"></svg></div>
@@ -158,13 +160,14 @@ const WEEKDAYS = [
             <svg lucideSave [size]="16"></svg>{{saving() ? 'Guardando…' : 'Guardar configuración'}}
           </button>
         </footer>
+        </fieldset>
       </form>
     </main>
   `,
 })
 export class ScheduleSettingsComponent {
   private readonly schedulingApi = inject(SchedulingApiService);
-  private readonly clinics = inject(LocalClinicsService);
+  readonly clinics = inject(LocalClinicsService);
   readonly loading = signal(true);
   readonly saving = signal(false);
   readonly configured = signal(false);

@@ -2,12 +2,14 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
 import { Observable, catchError, map, switchMap, tap, throwError } from 'rxjs';
 import { API_BASE_URL } from './api-config';
+import { ClinicRole } from './clinic-role';
+import { LocalClinicsService } from './local-clinics.service';
 
 export interface AuthClinic {
   id: number;
   name: string;
   timezone: string;
-  role: 'CLINIC_ADMIN' | 'VETERINARIAN' | 'RECEPTIONIST';
+  role: ClinicRole;
 }
 
 export interface AuthSession {
@@ -15,7 +17,7 @@ export interface AuthSession {
   fullName: string;
   email: string;
   clinics: AuthClinic[];
-  activeClinicId: number;
+  activeClinicId: number | null;
 }
 
 export interface ClinicRegistrationInput {
@@ -32,6 +34,7 @@ interface CsrfResponse {
 @Injectable({ providedIn: 'root' })
 export class AuthApiService {
   private readonly http = inject(HttpClient);
+  private readonly clinics = inject(LocalClinicsService);
   readonly user = signal<AuthSession | null>(null);
 
   me(): Observable<AuthSession> {
@@ -50,7 +53,10 @@ export class AuthApiService {
         email: email.trim().toLowerCase(),
         password
       })),
-      tap(user => this.user.set(user)),
+      tap(user => {
+        this.clinics.reset();
+        this.user.set(user);
+      }),
       switchMap(user => this.refreshCsrf().pipe(map(() => user)))
     );
   }
@@ -70,11 +76,14 @@ export class AuthApiService {
   logout(): Observable<void> {
     return this.refreshCsrf().pipe(
       switchMap(() => this.http.post<void>(`${API_BASE_URL}/auth/logout`, {})),
-      tap(() => this.user.set(null))
+      tap(() => {
+        this.clinics.reset();
+        this.user.set(null);
+      })
     );
   }
 
-  private refreshCsrf(): Observable<void> {
+  refreshCsrf(): Observable<void> {
     return this.http.get<CsrfResponse>(`${API_BASE_URL}/auth/csrf`).pipe(map(() => undefined));
   }
 }

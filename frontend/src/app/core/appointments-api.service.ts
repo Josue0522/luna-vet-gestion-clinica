@@ -2,6 +2,8 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
 import { Observable, catchError, finalize, forkJoin, map, tap, throwError } from 'rxjs';
 import { API_BASE_URL } from './api-config';
+import { LatestClinicRequest, whileCurrent } from './latest-clinic-request';
+import { LocalClinicsService } from './local-clinics.service';
 import { Appointment, AppointmentStatus } from './models';
 
 interface AppointmentDto {
@@ -34,6 +36,8 @@ export interface AppointmentInput {
 @Injectable({ providedIn: 'root' })
 export class AppointmentsApiService {
   private readonly http = inject(HttpClient);
+  private readonly clinics = inject(LocalClinicsService);
+  private readonly latestLoad = new LatestClinicRequest(() => this.clinics.clinicRevision);
   readonly appointments = signal<Appointment[]>([]);
   readonly loading = signal(false);
   readonly loadError = signal('');
@@ -49,18 +53,20 @@ export class AppointmentsApiService {
   }
 
   load(from: string, to: string): Observable<Appointment[]> {
+    const isCurrent = this.latestLoad.begin();
     this.loading.set(true);
     this.loadError.set('');
     this.appointments.set([]);
 
     return this.listByDateRange(from, to).pipe(
+      whileCurrent(isCurrent),
       tap(items => this.appointments.set(items)),
       catchError(error => {
         this.appointments.set([]);
         this.loadError.set('No se pudieron cargar las citas de esta clínica.');
         return throwError(() => error);
       }),
-      finalize(() => this.loading.set(false))
+      finalize(() => { if (isCurrent()) this.loading.set(false); })
     );
   }
 

@@ -1,6 +1,6 @@
 import { CommonModule } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, ElementRef, OnDestroy, computed, inject, output, signal } from '@angular/core';
+import { Component, ElementRef, Injector, OnDestroy, afterNextRender, computed, inject, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
   LucideAlertCircle as AlertCircle,
@@ -57,44 +57,38 @@ type GroomingFieldKey = keyof Pick<GroomingDraftRow,
         <div class="record-import-heading">
           <span class="record-import-icon"><svg lucideFileImage [size]="20"></svg></span>
           <div>
-            <span class="eyebrow">IMPORTACIÓN DE CITAS</span>
-            <h2 id="record-import-title">Importar registros</h2>
-            <p>Sube un CSV o revisa los datos leídos de tus fichas antes de guardarlos.</p>
+            <h2 id="record-import-title">Importar citas</h2>
           </div>
         </div>
 
         <div class="record-import-demo-note">
           <svg lucideAlertCircle [size]="17"></svg>
-          <span><b>Entorno local de demostración.</b> Usa aquí solo datos ficticios o anonimizados; los registros reales deben cargarse en el entorno definitivo.
-            <ng-container *ngIf="sourceClinicNames().length"> Se guardarán en los destinos locales asignados abajo.</ng-container>
-            <ng-container *ngIf="!sourceClinicNames().length"> La clínica local activa es {{clinicName()}}.</ng-container>
-          </span>
-        </div>
-        <div class="record-import-time-note">
-          <b>Hora de la cita:</b> en las fichas de peluquería, «HORA RETIRO» corresponde a la hora de la cita. «TURNO» se guarda por separado.
+          <span>Usa solo datos ficticios o anonimizados.</span>
         </div>
 
         <div class="record-import-body">
           <section class="record-csv-section">
             <div class="record-section-heading">
-              <div><h3>Importar desde CSV</h3><p>Sube uno o varios CSV estandarizados; se aceptan los dos formatos de ficha.</p></div>
+              <h3>Importar desde CSV</h3>
               <div class="record-csv-actions">
                 <label class="button button-outline record-upload-button">
-                  <svg lucideUpload [size]="15"></svg> Seleccionar CSV(s)
+                  <svg lucideUpload [size]="15"></svg> Seleccionar CSV
                   <input class="sr-only" type="file" accept=".csv,text/csv" multiple (change)="selectCsv($event)">
                 </label>
                 <a class="button button-outline record-template-link" href="/assets/templates/luna-vet-citas.csv" download>Descargar plantilla</a>
               </div>
             </div>
             <p class="record-csv-filename" *ngIf="csvFileName()">Archivo(s): <b>{{csvFileName()}}</b></p>
-            <p class="record-csv-hint">Puedes cargar las dos clínicas a la vez. Cada fila debe indicar su clínica en la columna <code>clinica</code>; abajo asigna el destino antes de guardar.</p>
+            <p class="record-csv-hint" *ngIf="!csvFileName()">Si seleccionas varios archivos, cada uno debe incluir la columna <code>clinica</code>.</p>
+            <details class="record-csv-hint">
+              <summary>Cómo se leen la hora y el turno</summary>
+              <p>En las fichas de peluquería, «Hora retiro» se guarda como hora de la cita. El turno se guarda por separado.</p>
+            </details>
             <p class="record-ocr-error field-error" *ngIf="csvError()" role="alert">{{csvError()}}</p>
             <div class="record-clinic-routing" *ngIf="sourceClinicNames().length">
               <div class="record-clinic-routing-heading">
-                <b>Asignar destino por clínica de origen</b>
-                <span>{{sourceClinicNames().length}} origen(es)</span>
+                <b>Clínica de destino</b>
               </div>
-              <p>La columna <code>clinica</code> identifica el registro de origen; elige en qué clínica local se guardará cada grupo.</p>
               <label class="record-clinic-route" *ngFor="let source of sourceClinicNames(); let index = index">
                 <span><b>{{source}}</b><small>{{rowsForSource(source)}} cita(s)</small></span>
                 <select [ngModel]="targetClinicId(source)" (ngModelChange)="setTargetClinic(source, $event)" [attr.data-import-route]="index" [name]="'clinic-target-' + index">
@@ -103,13 +97,13 @@ type GroomingFieldKey = keyof Pick<GroomingDraftRow,
                 </select>
               </label>
               <p class="record-clinic-route-error" *ngFor="let issue of routingIssues()">{{issue}}</p>
-              <p class="record-clinic-route-note">Cada grupo se enviará a su clínica local en una solicitud separada. Si una clínica falla, las anteriores ya importadas no se revierten.</p>
             </div>
           </section>
 
-          <section class="record-photo-section">
+          <details class="record-photo-section">
+            <summary>Leer fotos con IA local</summary>
             <div class="record-section-heading">
-              <div><h3>O leer fotos con IA local</h3><p>Solo para fichas de peluquería; el resultado queda como borrador editable.</p></div>
+              <p>Para fichas de peluquería. Revisa el borrador antes de guardarlo.</p>
               <label class="button button-outline record-upload-button">
                 <svg lucideUpload [size]="15"></svg> Seleccionar fotos
                 <input class="sr-only" type="file" accept="image/jpeg,image/png,image/webp" multiple (change)="selectImages($event)">
@@ -136,27 +130,36 @@ type GroomingFieldKey = keyof Pick<GroomingDraftRow,
                 <svg lucideSparkles [size]="16"></svg> {{reading() ? 'Analizando con Qwen3-VL…' : 'Analizar con IA'}}
               </button>
             </div>
-            <p class="record-ocr-hint">Qwen3-VL devolverá borradores editables, no importará nada por sí solo. Revisa la foto y confirma cada fila; la escritura poco clara puede seguir dando errores.</p>
             <div class="record-ocr-error field-error" *ngIf="aiError()" role="alert">{{aiError()}}</div>
-          </section>
+          </details>
 
           <section class="record-rows-section">
             <div class="record-section-heading">
-              <div><h3>2. Revisa los datos detectados</h3><p>{{rows().length}} fila(s) · mascotas y propietarios se vinculan al destino elegido para su clínica.</p></div>
+              <div><h3>Revisar filas</h3><p *ngIf="csvFileName(); else manualReview" role="status">{{rows().length}} {{rows().length === 1 ? 'fila' : 'filas'}} · {{reviewCount()}} por revisar</p>
+                <ng-template #manualReview><p>{{rows().length}} {{rows().length === 1 ? 'fila' : 'filas'}} para revisar</p></ng-template>
+              </div>
               <button type="button" class="button button-outline record-add-row" [disabled]="rows().length >= 1000" (click)="addRow()"><svg lucidePlus [size]="15"></svg> Añadir fila</button>
             </div>
+            <button type="button" *ngIf="csvFileName() && reviewCount() && reviewCount() < rows().length"
+              class="text-button csv-review-toggle" (click)="showAllRows.set(!showAllRows())">
+              {{showAllRows() ? 'Mostrar solo las filas por revisar' : 'Mostrar todas las filas'}}
+            </button>
             <div class="record-row-list">
-              <article class="record-row-card" *ngFor="let row of rows(); let index = index">
+              <article class="record-row-card" *ngFor="let entry of visibleReviewRows(); trackBy: trackReviewRow">
+                @let row = entry.row;
+                @let index = entry.index;
                 <div class="record-row-title">
-                  <b>{{row.sourceLabel || ('Registro ' + (index + 1))}}</b>
+                  <b>{{row.sourceLabel || ('Registro ' + (entry.index + 1))}}</b>
                   <span>{{row.date || 'Fecha pendiente'}}<ng-container *ngIf="row.appointmentTime"> · {{row.appointmentTime}}</ng-container><ng-container *ngIf="row.petName"> · {{row.petName}}</ng-container></span>
-                  <button type="button" class="icon-button record-remove-row" [disabled]="rows().length === 1" [attr.aria-label]="'Eliminar registro ' + (index + 1)" (click)="removeRow(index)"><svg lucideTrash2 [size]="16"></svg></button>
+                  <button *ngIf="csvFileName()" type="button" class="text-button" [attr.aria-expanded]="expandedRow() === entry.index" [attr.aria-label]="'Editar fila ' + (entry.index + 1)" (click)="toggleRow(entry.index)">{{expandedRow() === entry.index ? 'Ocultar campos' : 'Editar fila'}}</button>
+                  <button type="button" class="icon-button record-remove-row" [disabled]="rows().length === 1" [attr.aria-label]="'Eliminar registro ' + (entry.index + 1)" (click)="removeRow(entry.index)"><svg lucideTrash2 [size]="16"></svg></button>
                 </div>
                 <div class="record-ai-row-note" *ngIf="row.reviewFlags.length"><b>Campos que requieren revisión:</b> {{row.reviewFlags.join(', ')}}</div>
+                <ng-container *ngIf="!csvFileName() || expandedRow() === entry.index">
                 <div class="record-field-grid">
                   <label>Clínica de origen<input [ngModel]="row.sourceClinic" (ngModelChange)="setRowSource(index, $event)" (blur)="onFieldBlur(index, 'sourceClinic')" [attr.data-import-field]="index + ':sourceClinic'" [name]="'source-clinic-' + index" maxlength="160" required></label>
                   <label>Fecha<input type="date" [(ngModel)]="row.date" (blur)="onFieldBlur(index, 'date')" [attr.data-import-field]="index + ':date'" [name]="'date-' + index" required></label>
-                  <label>Turno<input type="number" min="1" step="1" [(ngModel)]="row.turn" (blur)="onFieldBlur(index, 'turn')" [attr.data-import-field]="index + ':turn'" [name]="'turn-' + index" placeholder="N.º de turno"></label>
+                  <label>Turno<input type="number" min="1" step="1" [ngModel]="row.turn" (ngModelChange)="setNumberField(row, 'turn', $event)" (blur)="onFieldBlur(index, 'turn')" [attr.data-import-field]="index + ':turn'" [name]="'turn-' + index" placeholder="N.º de turno"></label>
                   <label>Hora de la cita<input type="time" [(ngModel)]="row.appointmentTime" (blur)="onFieldBlur(index, 'appointmentTime')" [attr.data-import-field]="index + ':appointmentTime'" [name]="'time-' + index"></label>
                   <label>Mascota<input type="text" maxlength="120" [(ngModel)]="row.petName" (blur)="onFieldBlur(index, 'petName')" [attr.data-import-field]="index + ':petName'" [name]="'pet-' + index" required></label>
                   <label>Especie<input type="text" maxlength="50" [(ngModel)]="row.species" (blur)="onFieldBlur(index, 'species')" [attr.data-import-field]="index + ':species'" [name]="'species-' + index" placeholder="Perro, gato… si consta"></label>
@@ -170,10 +173,11 @@ type GroomingFieldKey = keyof Pick<GroomingDraftRow,
                     <label class="record-check"><input type="checkbox" [(ngModel)]="row.grooming" [name]="'grooming-' + index"> Peluquería</label>
                   </div>
                   <label>Motivo o servicio<input type="text" maxlength="160" [(ngModel)]="row.serviceName" (blur)="onFieldBlur(index, 'serviceName')" [attr.data-import-field]="index + ':serviceName'" [name]="'service-' + index" placeholder="Consulta general, corte…"></label>
-                  <label>Valor (USD)<input type="number" min="0" step="0.01" [(ngModel)]="row.price" (blur)="onFieldBlur(index, 'price')" [attr.data-import-field]="index + ':price'" [name]="'price-' + index" placeholder="0.00"></label>
+                  <label>Valor (USD)<input type="number" min="0" step="0.01" [ngModel]="row.price" (ngModelChange)="setNumberField(row, 'price', $event)" (blur)="onFieldBlur(index, 'price')" [attr.data-import-field]="index + ':price'" [name]="'price-' + index" placeholder="0.00"></label>
                   <label class="record-observations">Observaciones<textarea rows="2" maxlength="2000" [(ngModel)]="row.observations" (blur)="onFieldBlur(index, 'observations')" [attr.data-import-field]="index + ':observations'" [name]="'observations-' + index"></textarea></label>
                 </div>
-                <p class="record-csv-row-issues" *ngIf="rowIssues(row).length">Revisar fila: {{rowIssues(row).join(' ')}}</p>
+                </ng-container>
+                <p class="record-csv-row-issues" *ngIf="entry.issues.length">{{entry.issues.join(' ')}}</p>
               </article>
             </div>
           </section>
@@ -190,7 +194,7 @@ type GroomingFieldKey = keyof Pick<GroomingDraftRow,
         </div>
 
         <div class="record-import-footer">
-          <span>Las fechas pasadas se registran como completadas; hoy y fechas futuras, como pendientes.</span>
+          <span>Las citas pasadas quedarán completadas; las de hoy y futuras, pendientes.</span>
           <div>
             <button type="button" class="button button-outline" [disabled]="saving()" (click)="close()">Cancelar</button>
             <button type="button" class="button button-primary" [disabled]="saving() || importFinished()" (click)="save()">{{saving() ? 'Guardando…' : importFinished() ? 'Importación guardada' : 'Revisar e importar'}}</button>
@@ -204,6 +208,7 @@ export class GroomingRecordImportComponent implements OnDestroy {
   private readonly importer = inject(GroomingImportApiService);
   private readonly clinics = inject(LocalClinicsService);
   private readonly host = inject(ElementRef<HTMLElement>);
+  private readonly injector = inject(Injector);
   private guidedCorrection = false;
   private guidedField: { rowIndex: number; key: GroomingFieldKey } | null = null;
   private guidedRouteIndex: number | null = null;
@@ -211,10 +216,24 @@ export class GroomingRecordImportComponent implements OnDestroy {
   readonly closed = output<void>();
   readonly imported = output<GroomingImportSummary>();
   readonly clinicName = () => this.clinics.activeClinic()?.name ?? 'la clínica activa';
-  readonly clinicOptions = this.clinics.clinics;
+  readonly clinicOptions = computed(() => this.clinics.clinics().filter(clinic => clinic.role === 'CLINIC_ADMIN'));
   readonly images = signal<ImagePreview[]>([]);
   readonly selectedImageIndex = signal(0);
   readonly rows = signal<GroomingDraftRow[]>([emptyRow()]);
+  readonly showAllRows = signal(false);
+  readonly expandedRow = signal<number | null>(null);
+  private readonly reviewVersion = signal(0);
+  private readonly reviewRows = computed(() => {
+    this.reviewVersion();
+    return this.rows().map((row, index) => ({ row, index, issues: this.rowIssues(row) }));
+  });
+  readonly reviewCount = computed(() => this.reviewRows().filter(entry => entry.issues.length || entry.row.reviewFlags.length).length);
+  readonly visibleReviewRows = computed(() => {
+    const rows = this.reviewRows();
+    if (!this.csvFileName() || !this.reviewCount() || this.showAllRows()) return rows;
+    return rows.filter(entry => entry.index === this.expandedRow() || entry.issues.length || entry.row.reviewFlags.length);
+  });
+  readonly trackReviewRow = (_: number, entry: { index: number }) => entry.index;
   readonly sourceClinicNames = computed(() => {
     const sources = new Map<string, string>();
     for (const row of this.rows()) {
@@ -296,12 +315,14 @@ export class GroomingRecordImportComponent implements OnDestroy {
 
   addRow(): void {
     if (this.rows().length >= 1000) return;
+    this.expandedRow.set(this.rows().length);
     this.rows.update(items => [...items, emptyRow(this.clinicName())]);
     this.refreshClinicRoutes();
     this.saveError.set('');
   }
 
   removeRow(index: number): void {
+    this.expandedRow.set(null);
     this.rows.update(items => items.filter((_, itemIndex) => itemIndex !== index));
     this.refreshClinicRoutes();
     this.saveError.set('');
@@ -332,7 +353,12 @@ export class GroomingRecordImportComponent implements OnDestroy {
     this.importFinished.set(false);
   }
 
+  setNumberField(row: GroomingDraftRow, key: 'turn' | 'price', value: number | null): void {
+    row[key] = value === null ? '' : String(value);
+  }
+
   onFieldBlur(rowIndex: number, key: GroomingFieldKey): void {
+    this.reviewVersion.update(version => version + 1);
     if (!this.guidedCorrection || this.guidedField?.rowIndex !== rowIndex || this.guidedField.key !== key) return;
     const row = this.rows()[rowIndex];
     this.guidedField = null;
@@ -372,6 +398,8 @@ export class GroomingRecordImportComponent implements OnDestroy {
     const files = Array.from(input.files ?? []);
     input.value = '';
     if (!files.length) return;
+    this.showAllRows.set(false);
+    this.expandedRow.set(null);
     this.csvFileName.set(files.map(file => file.name).join(', '));
     this.csvError.set('');
     this.rows.set([]);
@@ -552,7 +580,13 @@ export class GroomingRecordImportComponent implements OnDestroy {
       const firstIssue = this.rowFieldIssues(row)[0];
       if (!firstIssue) continue;
       this.guidedField = { rowIndex, key: firstIssue.key };
-      return this.focusImportControl(`[data-import-field="${rowIndex}:${firstIssue.key}"]`);
+      const selector = `[data-import-field="${rowIndex}:${firstIssue.key}"]`;
+      if (this.csvFileName() && this.expandedRow() !== rowIndex) {
+        this.expandedRow.set(rowIndex);
+        afterNextRender(() => this.focusImportControl(selector), { injector: this.injector });
+        return true;
+      }
+      return this.focusImportControl(selector);
     }
 
     const sources = this.sourceClinicNames();
@@ -579,6 +613,10 @@ export class GroomingRecordImportComponent implements OnDestroy {
     if (!this.reviewConfirmed) return this.focusImportControl('[data-import-confirm="review"]');
     this.guidedCorrection = false;
     return false;
+  }
+
+  toggleRow(index: number): void {
+    this.expandedRow.set(this.expandedRow() === index ? null : index);
   }
 
   private focusImportControl(selector: string): boolean {

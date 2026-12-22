@@ -8,5 +8,5 @@ public record AuthSessionResponse(
         String fullName,
         String email,
         List<LocalClinicResponse> clinics,
-        long activeClinicId) {
+        Long activeClinicId) {
 }

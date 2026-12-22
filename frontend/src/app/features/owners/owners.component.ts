@@ -6,19 +6,19 @@ import { LucideMail as Mail, LucidePawPrint as PawPrint, LucidePhone as Phone, L
 import { OwnersApiService } from '../../core/owners-api.service';
 import { Owner } from '../../core/models';
 import { LocalClinicsService } from '../../core/local-clinics.service';
+import { DetailDialogDirective } from '../../core/detail-dialog.directive';
 
 @Component({
   selector: 'lv-owners',
   standalone: true,
-  imports: [CommonModule, FormsModule, ReactiveFormsModule, Mail, PawPrint, Phone, Plus, Search, UserRound, X],
+  imports: [CommonModule, FormsModule, ReactiveFormsModule, Mail, PawPrint, Phone, Plus, Search, UserRound, X, DetailDialogDirective],
   template: `
     <div class="page-heading">
       <div>
-        <div class="eyebrow">DIRECTORIO <span class="demo-inline">· Clínica local de demostración</span></div>
+        <div class="eyebrow">Clínica local de demostración</div>
         <h1>Propietarios</h1>
-        <p>Las personas que están detrás de cada paciente.</p>
       </div>
-      <button type="button" class="button button-primary" (click)="formOpen.set(true)">
+      <button *ngIf="localClinics.canManageAgenda()" type="button" class="button button-primary" (click)="formOpen.set(true)">
         <svg lucidePlus [size]="17"></svg> Nuevo propietario
       </button>
     </div>
@@ -26,12 +26,11 @@ import { LocalClinicsService } from '../../core/local-clinics.service';
     <section class="panel directory-panel">
       <div class="directory-toolbar">
         <div>
-          <h2>{{filtered().length}} propietarios</h2>
-          <p>Registros persistidos en la base local</p>
+          <h2>{{filtered().length}} {{filtered().length === 1 ? 'propietario' : 'propietarios'}}</h2>
         </div>
         <label class="search-box">
           <svg lucideSearch [size]="17"></svg>
-          <input aria-label="Buscar propietario" placeholder="Buscar por nombre, correo o teléfono…" [ngModel]="query()" (ngModelChange)="query.set($event)">
+          <input #ownerSearch aria-label="Buscar propietario" placeholder="Nombre, correo o teléfono" [ngModel]="query()" (ngModelChange)="query.set($event)">
         </label>
       </div>
 
@@ -39,36 +38,37 @@ import { LocalClinicsService } from '../../core/local-clinics.service';
         <table>
           <thead><tr><th>PROPIETARIO</th><th>CONTACTO</th><th>MASCOTAS</th><th>CLIENTE DESDE</th><th></th></tr></thead>
           <tbody *ngIf="!loading() && !loadError()">
-            <tr *ngFor="let o of filtered()" tabindex="0" [attr.aria-label]="'Ver ficha de '+o.name" (click)="selected.set(o)" (keydown.enter)="selected.set(o)" (keydown.space)="selected.set(o); $event.preventDefault()">
+            <tr #ownerRow *ngFor="let o of filtered()" tabindex="0" [attr.aria-label]="'Ver ficha de '+o.name"
+              (click)="openDetails(o, ownerRow)" (keydown.enter)="openDetailsFromRow(o, $event)" (keydown.space)="openDetailsFromRow(o, $event)">
               <td data-label="Propietario"><div class="table-person"><span class="avatar owner-avatar">{{initials(o.name)}}</span><b>{{o.name}}</b></div></td>
               <td data-label="Contacto"><span class="contact-text">{{o.email || 'Sin correo'}}</span><small class="contact-phone">{{o.phone}}</small></td>
               <td data-label="Mascotas"><span class="pet-count"><svg lucidePawPrint [size]="14"></svg> {{o.pets}}</span></td>
               <td data-label="Cliente desde">{{o.since}}</td>
-              <td data-label="Acciones"><button class="row-action" aria-label="Ver detalle">•••</button></td>
+              <td data-label="Acciones"><button #ownerDetails type="button" class="row-action" aria-haspopup="dialog" [attr.aria-label]="'Ver detalle de '+o.name" (click)="$event.stopPropagation(); openDetails(o, ownerDetails)">•••</button></td>
             </tr>
           </tbody>
         </table>
         <div *ngIf="loading()" class="empty-state"><b>Cargando propietarios…</b></div>
         <div *ngIf="loadError()" class="empty-state"><b>No se pudo conectar con la base local</b><span>{{loadError()}}</span><button class="button button-outline" (click)="refresh()">Reintentar</button></div>
         <div *ngIf="!loading() && !loadError() && filtered().length===0" class="empty-state">
-          <svg lucideUserRound [size]="24"></svg><b>Aún no hay propietarios</b><span>Registra el primero para comenzar.</span>
+          <svg lucideUserRound [size]="24"></svg><b>Aún no hay propietarios</b><span *ngIf="localClinics.canManageAgenda()">Registra el primero para comenzar.</span>
         </div>
       </div>
     </section>
 
-    <div class="detail-backdrop" *ngIf="selected()" (click)="selected.set(null)">
-      <aside class="detail-drawer" (click)="$event.stopPropagation()">
-        <div class="drawer-top"><span class="eyebrow">FICHA DE PROPIETARIO</span><button class="icon-button" aria-label="Cerrar" (click)="selected.set(null)"><svg lucideX [size]="18"></svg></button></div>
-        <div class="owner-profile"><span class="avatar owner-avatar large-avatar">{{initials(selected()!.name)}}</span><h2>{{selected()!.name}}</h2><span>Cliente desde {{selected()!.since}}</span></div>
-        <div class="detail-block"><small>CORREO ELECTRÓNICO</small><b><svg lucideMail [size]="15"></svg> {{selected()!.email || 'No registrado'}}</b></div>
-        <div class="detail-block"><small>TELÉFONO</small><b><svg lucidePhone [size]="15"></svg> {{selected()!.phone}}</b></div>
-        <div class="detail-block"><small>MASCOTAS REGISTRADAS</small><b><svg lucidePawPrint [size]="15"></svg> {{selected()!.pets}} pacientes</b></div>
+    <dialog class="detail-drawer detail-record-dialog" aria-labelledby="owner-detail-title" [lvDetailDialog]="selected() !== null" [focusFallback]="ownerSearch" (dismiss)="selected.set(null)">
+      <ng-container *ngIf="selected() as owner">
+        <div class="drawer-top"><span class="eyebrow">FICHA DE PROPIETARIO</span><button type="button" class="icon-button" autofocus aria-label="Cerrar" (click)="selected.set(null)"><svg lucideX [size]="18"></svg></button></div>
+        <div class="owner-profile"><span class="avatar owner-avatar large-avatar">{{initials(owner.name)}}</span><h2 id="owner-detail-title">{{owner.name}}</h2><span>Cliente desde {{owner.since}}</span></div>
+        <div class="detail-block"><small>CORREO ELECTRÓNICO</small><b><svg lucideMail [size]="15"></svg> {{owner.email || 'No registrado'}}</b></div>
+        <div class="detail-block"><small>TELÉFONO</small><b><svg lucidePhone [size]="15"></svg> {{owner.phone}}</b></div>
+        <div class="detail-block"><small>MASCOTAS REGISTRADAS</small><b><svg lucidePawPrint [size]="15"></svg> {{owner.pets}} pacientes</b></div>
         <p class="detail-demo">Clínica local de demostración.</p>
-        <button class="button button-primary full-width" (click)="selected.set(null)">Listo</button>
-      </aside>
-    </div>
+        <button type="button" class="button button-primary full-width" (click)="selected.set(null)">Listo</button>
+      </ng-container>
+    </dialog>
 
-    <div class="modal-backdrop" *ngIf="formOpen()" (click)="formOpen.set(false)">
+    <div class="modal-backdrop" *ngIf="formOpen() && localClinics.canManageAgenda()" (click)="formOpen.set(false)">
       <section class="modal-card" (click)="$event.stopPropagation()">
         <button class="modal-close icon-button" aria-label="Cerrar" (click)="formOpen.set(false)"><svg lucideX [size]="18"></svg></button>
         <span class="eyebrow">NUEVO REGISTRO</span><h2>Registrar propietario</h2>
@@ -86,7 +86,7 @@ import { LocalClinicsService } from '../../core/local-clinics.service';
 })
 export class OwnersComponent {
   private readonly data = inject(OwnersApiService);
-  private readonly localClinics = inject(LocalClinicsService);
+  readonly localClinics = inject(LocalClinicsService);
   private loadedClinicId: number | null = null;
   readonly query = signal('');
   readonly selected = signal<Owner | null>(null);
@@ -113,8 +113,20 @@ export class OwnersComponent {
       if (clinicId === null || clinicId === this.loadedClinicId) return;
       this.loadedClinicId = clinicId;
       this.selected.set(null);
+      this.formOpen.set(false);
       this.refresh();
     });
+  }
+
+  openDetails(owner: Owner, trigger: HTMLElement): void {
+    trigger.focus();
+    this.selected.set(owner);
+  }
+
+  openDetailsFromRow(owner: Owner, event: KeyboardEvent): void {
+    if (event.target !== event.currentTarget || !(event.currentTarget instanceof HTMLElement)) return;
+    event.preventDefault();
+    this.openDetails(owner, event.currentTarget);
   }
 
   refresh(): void {

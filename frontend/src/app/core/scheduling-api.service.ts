@@ -2,6 +2,8 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { API_BASE_URL } from './api-config';
+import { whileCurrent } from './latest-clinic-request';
+import { LocalClinicsService } from './local-clinics.service';
 
 export interface BusinessHoursPeriod {
   id: number;
@@ -53,9 +55,13 @@ export interface AvailabilityResponse {
 @Injectable({ providedIn: 'root' })
 export class SchedulingApiService {
   private readonly http = inject(HttpClient);
+  private readonly clinics = inject(LocalClinicsService);
 
   getConfiguration(): Observable<SchedulingConfiguration> {
-    return this.http.get<SchedulingConfiguration>(`${API_BASE_URL}/local/scheduling`);
+    const revision = this.clinics.clinicRevision;
+    return this.http.get<SchedulingConfiguration>(`${API_BASE_URL}/local/scheduling`).pipe(
+      whileCurrent(() => revision === this.clinics.clinicRevision)
+    );
   }
 
   saveConfiguration(input: SchedulingConfigurationInput): Observable<SchedulingConfiguration> {

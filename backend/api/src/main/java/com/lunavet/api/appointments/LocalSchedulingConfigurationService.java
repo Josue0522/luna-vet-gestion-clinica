@@ -1,6 +1,7 @@
 package com.lunavet.api.appointments;
 
 import com.lunavet.api.clinic.ClinicContext;
+import com.lunavet.api.clinic.ClinicRole;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalTime;
@@ -59,7 +60,7 @@ public class LocalSchedulingConfigurationService {
     public SchedulingConfigurationResponse save(SchedulingConfigurationRequest request) {
         validate(request);
         long clinicId = clinicContext.clinicId();
-        requireClinicAdmin(clinicId);
+        clinicContext.requireRole(ClinicRole.CLINIC_ADMIN);
         jdbcTemplate.update("""
                 INSERT INTO clinic_scheduling_config (clinic_id, slot_step_minutes, default_duration_minutes)
                 VALUES (?, ?, ?)
@@ -90,17 +91,6 @@ public class LocalSchedulingConfigurationService {
                     statement.setInt(3, row.durationMinutes());
                 });
         return get();
-    }
-
-    private void requireClinicAdmin(long clinicId) {
-        Integer count = jdbcTemplate.queryForObject("""
-                SELECT COUNT(*) FROM clinic_memberships
-                WHERE user_id = ? AND clinic_id = ? AND role = 'CLINIC_ADMIN'
-                """, Integer.class, clinicContext.userId(), clinicId);
-        if (count == null || count == 0) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
-                    "Solo la administradora puede cambiar el horario de la clínica.");
-        }
     }
 
     private static void validate(SchedulingConfigurationRequest request) {

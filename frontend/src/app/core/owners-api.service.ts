@@ -2,6 +2,8 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
 import { Observable, map, tap } from 'rxjs';
 import { API_BASE_URL } from './api-config';
+import { LatestClinicRequest, whileCurrent } from './latest-clinic-request';
+import { LocalClinicsService } from './local-clinics.service';
 import { Owner } from './models';
 
 interface OwnerDto {
@@ -22,11 +24,15 @@ export interface OwnerInput {
 @Injectable({ providedIn: 'root' })
 export class OwnersApiService {
   private readonly http = inject(HttpClient);
+  private readonly clinics = inject(LocalClinicsService);
+  private readonly latestLoad = new LatestClinicRequest(() => this.clinics.clinicRevision);
   readonly owners = signal<Owner[]>([]);
 
   load(): Observable<Owner[]> {
+    const isCurrent = this.latestLoad.begin();
     this.owners.set([]);
     return this.http.get<OwnerDto[]>(`${API_BASE_URL}/owners`).pipe(
+      whileCurrent(isCurrent),
       map(owners => owners.map(toOwner)),
       tap(owners => this.owners.set(owners))
     );

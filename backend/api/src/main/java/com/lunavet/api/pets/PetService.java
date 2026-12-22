@@ -1,6 +1,7 @@
 package com.lunavet.api.pets;
 
 import com.lunavet.api.clinic.ClinicContext;
+import com.lunavet.api.clinic.ClinicRole;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
@@ -59,6 +60,7 @@ public class PetService {
 
     @Transactional
     public PetResponse create(PetRequest request) {
+        clinicContext.requireRole(ClinicRole.CLINIC_ADMIN, ClinicRole.RECEPTIONIST);
         requireOwner(request.ownerId());
         Long id = jdbcTemplate.queryForObject("""
                 INSERT INTO pets (clinic_id, owner_id, name, species, breed, birth_date)
@@ -72,6 +74,7 @@ public class PetService {
 
     @Transactional
     public PetResponse update(long id, PetRequest request) {
+        clinicContext.requireRole(ClinicRole.CLINIC_ADMIN, ClinicRole.RECEPTIONIST);
         requireOwner(request.ownerId());
         int updated = jdbcTemplate.update("""
                 UPDATE pets
@@ -87,6 +90,7 @@ public class PetService {
 
     @Transactional
     public void delete(long id) {
+        clinicContext.requireRole(ClinicRole.CLINIC_ADMIN);
         int deleted;
         try {
             deleted = jdbcTemplate.update("DELETE FROM pets WHERE id = ? AND clinic_id = ?", id, clinicContext.clinicId());

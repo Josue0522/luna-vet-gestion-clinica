@@ -1,6 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { Component, computed, effect, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { finalize } from 'rxjs';
 import {
   LucideArrowRight as ArrowRight,
   LucideCalendarDays as CalendarDays,
@@ -13,7 +14,8 @@ import {
 import { AppointmentsApiService } from '../../core/appointments-api.service';
 import { AuthApiService } from '../../core/auth-api.service';
 import { LocalClinicsService } from '../../core/local-clinics.service';
-import { Appointment } from '../../core/models';
+import { LatestClinicRequest, whileCurrent } from '../../core/latest-clinic-request';
+import { Appointment, Pet } from '../../core/models';
 import { PetsApiService } from '../../core/pets-api.service';
 
 interface WeekDaySummary {
@@ -47,9 +49,9 @@ interface WeekDaySummary {
           <div class="dashboard-greeting-row">
             <div class="dashboard-welcome">
               <h1>{{greeting()}}, {{firstName()}}</h1>
-              <p>La agenda de hoy y el pulso de tu clínica.</p>
             </div>
             <a
+              *ngIf="clinics.canManageAgenda()"
               class="button button-primary dashboard-new-appointment"
               [routerLink]="['/agenda']"
               [queryParams]="{nueva: '1'}"
@@ -58,21 +60,24 @@ interface WeekDaySummary {
             </a>
           </div>
 
-          <p *ngIf="loadError()" class="field-error dashboard-data-error" role="alert">{{loadError()}}</p>
-
           <div class="dashboard-indicator-row">
             <section class="dashboard-metrics" aria-label="Indicadores del día">
               <div class="dashboard-metric">
-                <strong>{{dayAppointments().length}}</strong><span>Citas del día</span>
+                <strong>{{appointmentsUnavailable() ? '—' : dayAppointments().length}}</strong><span>Citas del día</span>
               </div>
               <div class="dashboard-metric">
-                <strong>{{inConsultationCount()}}</strong><span>En consulta</span>
+                <strong>{{appointmentsUnavailable() ? '—' : inConsultationCount()}}</strong><span>En consulta</span>
               </div>
               <div class="dashboard-metric">
-                <strong>{{pendingCount()}}</strong><span>Pendientes</span>
+                <strong>{{appointmentsUnavailable() ? '—' : pendingCount()}}</strong><span>Pendientes</span>
               </div>
               <div class="dashboard-metric">
-                <strong>{{petCount()}}</strong><span>Mascotas</span>
+                <strong>{{petsLoading() || petsError() ? '—' : petCount()}}</strong><span>Mascotas</span>
+                <span *ngIf="petsLoading()" class="dashboard-load-note" role="status">Cargando mascotas…</span>
+                <div *ngIf="petsError()" class="dashboard-section-error">
+                  <p role="alert">No se pudieron cargar las mascotas.</p>
+                  <button type="button" class="text-button" aria-label="Reintentar cargar mascotas" (click)="loadPets()">Reintentar</button>
+                </div>
               </div>
             </section>
           </div>
@@ -85,13 +90,19 @@ interface WeekDaySummary {
             <span class="dashboard-section-icon"><svg lucideCalendarDays [size]="20"></svg></span>
             <div class="dashboard-heading-copy">
               <h2 id="today-agenda-title">Agenda de hoy</h2>
-              <p>{{dayAppointments().length}} consultas programadas</p>
             </div>
             <a class="dashboard-text-link" routerLink="/agenda">
               Ver agenda completa <svg lucideArrowRight [size]="16"></svg>
             </a>
           </header>
 
+          <div *ngIf="appointmentsError()" class="dashboard-section-error dashboard-agenda-feedback">
+            <p role="alert">No se pudieron cargar las citas. Revisa la conexión.</p>
+            <button type="button" class="text-button" aria-label="Reintentar cargar citas" (click)="loadAppointments()">Reintentar</button>
+          </div>
+          <p *ngIf="appointmentsLoading()" class="dashboard-load-note dashboard-agenda-feedback" role="status">Cargando citas…</p>
+
+          <ng-container *ngIf="!appointmentsUnavailable()">
           <div class="appointment-list" *ngIf="todayAppointments().length > 0; else noTodayAppointments">
             <article class="appointment-row" *ngFor="let appointment of todayAppointments()">
               <time class="appointment-time">{{appointment.time}}</time>
@@ -113,19 +124,18 @@ interface WeekDaySummary {
           <ng-template #noTodayAppointments>
             <div class="dashboard-empty">
               <svg lucideCalendarDays [size]="22"></svg>
-              <b>Sin citas registradas</b>
-              <span>No hay consultas para esta fecha.</span>
+              <b>No hay citas para hoy</b>
             </div>
           </ng-template>
+          </ng-container>
         </section>
 
         <aside class="dashboard-side-column" aria-label="Próximas citas y acciones">
-          <section class="dashboard-panel next-appointments" aria-labelledby="next-appointments-title">
+          <section *ngIf="!appointmentsUnavailable()" class="dashboard-panel next-appointments" aria-labelledby="next-appointments-title">
             <header class="dashboard-panel-heading">
               <span class="dashboard-section-icon"><svg lucideCalendarDays [size]="20"></svg></span>
               <div class="dashboard-heading-copy">
                 <h2 id="next-appointments-title">{{nextAppointmentsTitle()}}</h2>
-                <p>{{nextAppointmentsSubtitle()}}</p>
               </div>
             </header>
 
@@ -154,12 +164,11 @@ interface WeekDaySummary {
             </ng-template>
           </section>
 
-          <section class="dashboard-panel dashboard-quick-actions" aria-labelledby="quick-actions-title">
+          <section *ngIf="clinics.canManageAgenda()" class="dashboard-panel dashboard-quick-actions" aria-labelledby="quick-actions-title">
             <header class="dashboard-panel-heading compact-heading">
               <span class="dashboard-section-icon dashboard-action-mark"><svg lucidePawPrint [size]="20"></svg></span>
               <div class="dashboard-heading-copy">
                 <h2 id="quick-actions-title">Acciones rápidas</h2>
-                <p>Registros de la clínica</p>
               </div>
             </header>
             <div class="quick-action-grid">
@@ -174,7 +183,7 @@ interface WeekDaySummary {
             </div>
           </section>
 
-          <section *ngIf="weekTotal() > 0" class="dashboard-panel weekly-appointments" aria-labelledby="weekly-appointments-title">
+          <section *ngIf="!appointmentsUnavailable() && weekTotal() > 0" class="dashboard-panel weekly-appointments" aria-labelledby="weekly-appointments-title">
             <header class="dashboard-panel-heading">
               <span class="dashboard-section-icon"><svg lucideChartNoAxesColumnIncreasing [size]="20"></svg></span>
               <div class="dashboard-heading-copy">
@@ -203,12 +212,17 @@ interface WeekDaySummary {
 export class DashboardComponent {
   private readonly appointmentsData = inject(AppointmentsApiService);
   private readonly petsData = inject(PetsApiService);
-  private readonly clinics = inject(LocalClinicsService);
+  readonly clinics = inject(LocalClinicsService);
   private readonly auth = inject(AuthApiService);
 
   readonly appointments = this.appointmentsData.appointments;
-  readonly pets = this.petsData.pets;
-  readonly loadError = signal('');
+  readonly appointmentsLoading = this.appointmentsData.loading;
+  readonly appointmentsError = this.appointmentsData.loadError;
+  readonly appointmentsUnavailable = computed(() => this.appointmentsLoading() || Boolean(this.appointmentsError()));
+  readonly pets = signal<Pet[]>([]);
+  readonly petsLoading = signal(false);
+  readonly petsError = signal(false);
+  private readonly latestPetsLoad = new LatestClinicRequest(() => this.clinics.clinicRevision);
   readonly referenceDate = signal(new Date());
   readonly greeting = computed(() => {
     const hour = this.referenceDate().getHours();
@@ -265,16 +279,29 @@ export class DashboardComponent {
     effect(() => {
       const clinicId = this.clinics.activeClinicId();
       if (clinicId === null) return;
-      const start = this.startOfWeek(this.referenceDate());
-      const end = new Date(start);
-      end.setDate(start.getDate() + 6);
-      this.loadError.set('');
-      this.appointmentsData.load(this.dateKey(start), this.dateKey(end)).subscribe({
-        error: () => this.loadError.set('No se pudieron cargar las citas de la clínica activa. Comprueba que el backend esté conectado.'),
-      });
-      this.petsData.load().subscribe({
-        error: () => this.loadError.set('No se pudieron cargar las mascotas de la clínica activa.'),
-      });
+      this.loadAppointments();
+      this.loadPets();
+    });
+  }
+
+  loadAppointments(): void {
+    const start = this.startOfWeek(this.referenceDate());
+    const end = new Date(start);
+    end.setDate(start.getDate() + 6);
+    this.appointmentsData.load(this.dateKey(start), this.dateKey(end)).subscribe({ error: () => undefined });
+  }
+
+  loadPets(): void {
+    const isCurrent = this.latestPetsLoad.begin();
+    this.pets.set([]);
+    this.petsError.set(false);
+    this.petsLoading.set(true);
+    this.petsData.list().pipe(
+      whileCurrent(isCurrent),
+      finalize(() => { if (isCurrent()) this.petsLoading.set(false); })
+    ).subscribe({
+      next: pets => this.pets.set(pets),
+      error: () => this.petsError.set(true),
     });
   }
 
@@ -283,12 +310,6 @@ export class DashboardComponent {
     return appointments.length > 0 && appointments.every(appointment => this.appointmentDateKey(appointment) === this.referenceDateKey())
       ? 'Más tarde hoy'
       : 'Próximas citas';
-  }
-
-  nextAppointmentsSubtitle() {
-    return this.nextAppointmentsTitle() === 'Más tarde hoy'
-      ? 'Citas restantes de esta fecha'
-      : 'Las siguientes en la agenda';
   }
 
   petInitials(name: string) {

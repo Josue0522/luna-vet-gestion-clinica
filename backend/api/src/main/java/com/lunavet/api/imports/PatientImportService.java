@@ -1,6 +1,7 @@
 package com.lunavet.api.imports;
 
 import com.lunavet.api.clinic.ClinicContext;
+import com.lunavet.api.clinic.ClinicRole;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -24,6 +25,7 @@ public class PatientImportService {
 
     @Transactional
     public PatientImportResponse importRows(PatientImportRequest request) {
+        clinicContext.requireRole(ClinicRole.CLINIC_ADMIN);
         long clinicId = clinicContext.clinicId();
         int ownersCreated = 0;
         int petsCreated = 0;

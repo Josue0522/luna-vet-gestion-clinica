@@ -30,6 +30,10 @@ Si la conexión y la consulta a PostgreSQL funcionan, responde `{"status":"UP","
 
 ## Cuenta de clínica en desarrollo local
 
+Desde **Equipo**, una persona administradora puede generar un enlace de invitación con correo y rol, revocarlo y cambiar o retirar el acceso de otros integrantes de su clínica. Comparte el enlace solo con la persona invitada. Vence a las 48 horas y los enlaces se generan en la aplicación para compartirlos manualmente. [Matriz de permisos](../../docs/api-contract.md#equipo-e-invitaciones-locales)
+
+La prueba `node backend/api/tests/clinic-team.integration.mjs http://127.0.0.1:8182` se ejecuta desde la raíz con Node 22 o posterior y una API local conectada a una **base PostgreSQL temporal**. Crea clínicas, cuentas y citas ficticias para comprobar los permisos.
+
 En `/crear-clinica`, la primera persona registra el nombre de la clínica, su nombre, correo y contraseña; queda como `CLINIC_ADMIN`. El correo identifica la cuenta y la contraseña se almacena usando BCrypt. El login crea una sesión HTTP; el navegador mantiene un cookie de sesión HttpOnly y envía un token CSRF para operaciones que cambian datos. La sesión dura 8 horas en el perfil local.
 
 La misma administradora puede agregar otra clínica de prueba desde el selector superior. Solo se listan clínicas asociadas a su cuenta; el cambio activo se guarda en la sesión y el servidor valida cada pertenencia. Los endpoints `GET/POST /api/v1/owners`, `GET/PUT/DELETE /api/v1/owners/{id}`, y las mismas operaciones bajo `/api/v1/pets` filtran los registros por la clínica activa autorizada. El teléfono y el nombre son obligatorios para propietarios; el correo es opcional. En mascotas, nombre y propietario son obligatorios, especie y fecha de nacimiento opcionales, y la raza se guarda como `Mestizo` si no se indica.

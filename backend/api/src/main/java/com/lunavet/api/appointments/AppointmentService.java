@@ -1,6 +1,7 @@
 package com.lunavet.api.appointments;
 
 import com.lunavet.api.clinic.ClinicContext;
+import com.lunavet.api.clinic.ClinicRole;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
@@ -57,6 +58,7 @@ public class AppointmentService {
 
     @Transactional
     public AppointmentResponse create(AppointmentRequest request) {
+        clinicContext.requireRole(ClinicRole.CLINIC_ADMIN);
         long clinicId = clinicContext.clinicId();
         requirePet(request.petId(), clinicId);
         String status = request.status() == null || request.status().isBlank() ? "Confirmada" : request.status();
@@ -69,6 +71,7 @@ public class AppointmentService {
 
     @Transactional
     public AppointmentResponse book(AppointmentRequest request) {
+        clinicContext.requireRole(ClinicRole.CLINIC_ADMIN, ClinicRole.RECEPTIONIST);
         long clinicId = clinicContext.clinicId();
         requirePet(request.petId(), clinicId);
         schedulingService.requireAvailable(clinicId, request.appointmentDate(), request.appointmentTime(),
@@ -98,6 +101,7 @@ public class AppointmentService {
 
     @Transactional
     public AppointmentResponse reschedule(long id, AppointmentScheduleRequest request) {
+        clinicContext.requireRole(ClinicRole.CLINIC_ADMIN, ClinicRole.RECEPTIONIST);
         long clinicId = clinicContext.clinicId();
         List<RescheduleDetails> details = jdbcTemplate.query("""
                 SELECT service_name, status FROM appointments WHERE id = ? AND clinic_id = ?
@@ -122,11 +126,30 @@ public class AppointmentService {
     @Transactional
     public AppointmentResponse updateStatus(long id, AppointmentStatusRequest request) {
         long clinicId = clinicContext.clinicId();
+        ClinicRole role = clinicContext.role();
+        String target = request.status();
+        List<String> allowedFrom = switch (role) {
+            case CLINIC_ADMIN -> List.of("", "");
+            case RECEPTIONIST -> switch (target) {
+                case "Confirmada" -> List.of("Pendiente", "Pendiente");
+                case "Cancelada" -> List.of("Pendiente", "Confirmada");
+                default -> List.of();
+            };
+            case VETERINARIAN -> switch (target) {
+                case "En consulta" -> List.of("Pendiente", "Confirmada");
+                case "Completada" -> List.of("En consulta", "En consulta");
+                default -> List.of();
+            };
+        };
+        if (allowedFrom.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Tu rol no puede aplicar este estado a una cita.");
+        }
         int updated = jdbcTemplate.update(
-                "UPDATE appointments SET status = ? WHERE id = ? AND clinic_id = ?",
-                request.status(), id, clinicId);
+                "UPDATE appointments SET status = ? WHERE id = ? AND clinic_id = ? AND (? OR status IN (?, ?))",
+                target, id, clinicId, role == ClinicRole.CLINIC_ADMIN, allowedFrom.get(0), allowedFrom.get(1));
         if (updated == 0) {
-            throw notFound();
+            findByIdInClinic(id, clinicId);
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "La cita ya no permite este cambio de estado.");
         }
         return findByIdInClinic(id, clinicId);
     }

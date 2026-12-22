@@ -71,14 +71,22 @@ public class LocalSecurityConfiguration {
                                 "/api/v1/health/**",
                                 "/api/v1/auth/csrf",
                                 "/api/v1/auth/register-clinic",
+                                "/api/v1/auth/invitations/preview",
+                                "/api/v1/auth/invitations/accept",
                                 "/api/v1/auth/login")
                         .permitAll()
                         .anyRequest().authenticated())
-                .exceptionHandling(exceptions -> exceptions.authenticationEntryPoint((request, response, exception) -> {
-                    response.setStatus(401);
-                    response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-                    response.getWriter().write("{\"message\":\"Inicia sesión para continuar.\"}");
-                }))
+                .exceptionHandling(exceptions -> exceptions
+                        .authenticationEntryPoint((request, response, exception) -> {
+                            response.setStatus(401);
+                            response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+                            response.getWriter().write("{\"message\":\"Inicia sesión para continuar.\"}");
+                        })
+                        .accessDeniedHandler((request, response, exception) -> {
+                            response.setStatus(403);
+                            response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+                            response.getWriter().write("{\"message\":\"La solicitud no está autorizada.\"}");
+                        }))
                 .formLogin(form -> form.disable())
                 .httpBasic(basic -> basic.disable())
                 .logout(logout -> logout.disable());

@@ -7,6 +7,7 @@ import { PatientImportRow, PatientImportSummary, PetsApiService } from '../../co
 import { Pet } from '../../core/models';
 import { LocalClinicsService } from '../../core/local-clinics.service';
 import { normalizeCsvHeader, parseCsv } from '../../core/csv.utils';
+import { DetailDialogDirective } from '../../core/detail-dialog.directive';
 
 interface CsvPatientPreviewRow extends PatientImportRow {
   rowNumber: number;
@@ -16,46 +17,46 @@ interface CsvPatientPreviewRow extends PatientImportRow {
 @Component({
   selector: 'lv-pets',
   standalone: true,
-  imports: [CommonModule, FormsModule, ReactiveFormsModule, PawPrint, Plus, Search, Upload, X],
+  imports: [CommonModule, FormsModule, ReactiveFormsModule, PawPrint, Plus, Search, Upload, X, DetailDialogDirective],
   template: `
     <div class="page-heading">
-      <div><div class="eyebrow">PACIENTES <span class="demo-inline">· Clínica local de demostración</span></div><h1>Mascotas</h1><p>Cada paciente tiene una historia. Aquí comienza su cuidado.</p></div>
+      <div><div class="eyebrow">Clínica local de demostración</div><h1>Mascotas</h1></div>
       <div class="page-heading-actions">
-        <button type="button" class="button button-outline" (click)="openImport()"><svg lucideUpload [size]="16"></svg> Importar CSV</button>
-        <button type="button" class="button button-primary" (click)="openForm()"><svg lucidePlus [size]="17"></svg> Nueva mascota</button>
+        <button *ngIf="localClinics.isAdmin()" type="button" class="button button-outline" (click)="openImport()"><svg lucideUpload [size]="16"></svg> Importar CSV</button>
+        <button *ngIf="localClinics.canManageAgenda()" type="button" class="button button-primary" (click)="openForm()"><svg lucidePlus [size]="17"></svg> Nueva mascota</button>
       </div>
     </div>
 
     <section class="panel directory-panel">
       <div class="directory-toolbar">
-        <div><h2>{{filtered().length}} pacientes</h2><p>Registros persistidos en la base local</p></div>
-        <label class="search-box"><svg lucideSearch [size]="17"></svg><input aria-label="Buscar mascota" placeholder="Buscar mascota, especie o propietario…" [ngModel]="query()" (ngModelChange)="query.set($event)"></label>
+        <div><h2>{{filtered().length}} {{filtered().length === 1 ? 'paciente' : 'pacientes'}}</h2></div>
+        <label class="search-box"><svg lucideSearch [size]="17"></svg><input #petSearch aria-label="Buscar mascota" placeholder="Mascota, especie o propietario" [ngModel]="query()" (ngModelChange)="query.set($event)"></label>
       </div>
       <div class="pet-list" aria-label="Directorio de mascotas">
         <div class="pet-list-head" aria-hidden="true"><span>Mascota y propietario</span><span>Especie</span><span>Raza</span><span>Edad</span><span></span></div>
-        <button type="button" class="pet-row" *ngFor="let pet of filtered()" (click)="selected.set(pet)" [attr.aria-label]="'Abrir ficha de '+pet.name">
+        <button #petRow type="button" class="pet-row" *ngFor="let pet of filtered()" aria-haspopup="dialog" (click)="openDetails(pet, petRow)" [attr.aria-label]="'Abrir ficha de '+pet.name">
           <span class="pet-row-identity"><span class="pet-portrait" [class]="'pet-portrait '+pet.color">{{pet.initials}}</span><span><strong>{{pet.name}}</strong><small>{{pet.owner}}</small></span></span>
           <span class="pet-row-species">{{pet.species}}</span><span class="pet-row-breed">{{pet.breed}}</span><span class="pet-row-age">{{pet.age}}</span><span class="pet-row-open">Ver ficha</span>
         </button>
         <div *ngIf="loading()" class="empty-state"><b>Cargando mascotas…</b></div>
         <div *ngIf="loadError()" class="empty-state"><b>No se pudo conectar con la base local</b><span>{{loadError()}}</span><button class="button button-outline" (click)="refresh()">Reintentar</button></div>
-        <div *ngIf="!loading() && !loadError() && filtered().length===0" class="empty-state"><svg lucidePawPrint [size]="24"></svg><b>Aún no hay mascotas</b><span>Registra un propietario y luego su paciente.</span></div>
+        <div *ngIf="!loading() && !loadError() && filtered().length===0" class="empty-state"><svg lucidePawPrint [size]="24"></svg><b>Aún no hay mascotas</b><span *ngIf="localClinics.canManageAgenda()">Registra un propietario y luego su paciente.</span></div>
       </div>
     </section>
 
-    <div class="detail-backdrop" *ngIf="selected()" (click)="selected.set(null)">
-      <aside class="detail-drawer" (click)="$event.stopPropagation()">
-        <div class="drawer-top"><span class="eyebrow">FICHA DE PACIENTE</span><button class="icon-button" aria-label="Cerrar" (click)="selected.set(null)"><svg lucideX [size]="18"></svg></button></div>
-        <div class="pet-profile"><span class="pet-portrait large-portrait" [class]="'pet-portrait large-portrait '+selected()!.color">{{selected()!.initials}}</span><span class="species-tag">{{selected()!.species}}</span><h2>{{selected()!.name}}</h2><p>{{selected()!.breed}} · {{selected()!.age}}</p></div>
-        <div class="detail-block"><small>PROPIETARIO</small><b>{{selected()!.owner}}</b></div>
-        <div class="detail-block"><small>ESPECIE Y RAZA</small><b>{{selected()!.species}} · {{selected()!.breed}}</b></div>
-        <div class="detail-block"><small>EDAD</small><b>{{selected()!.age}}</b></div>
+    <dialog class="detail-drawer detail-record-dialog" aria-labelledby="pet-detail-title" [lvDetailDialog]="selected() !== null" [focusFallback]="petSearch" (dismiss)="selected.set(null)">
+      <ng-container *ngIf="selected() as pet">
+        <div class="drawer-top"><span class="eyebrow">FICHA DE PACIENTE</span><button type="button" class="icon-button" autofocus aria-label="Cerrar" (click)="selected.set(null)"><svg lucideX [size]="18"></svg></button></div>
+        <div class="pet-profile"><span class="pet-portrait large-portrait" [class]="'pet-portrait large-portrait '+pet.color">{{pet.initials}}</span><span class="species-tag">{{pet.species}}</span><h2 id="pet-detail-title">{{pet.name}}</h2><p>{{pet.breed}} · {{pet.age}}</p></div>
+        <div class="detail-block"><small>PROPIETARIO</small><b>{{pet.owner}}</b></div>
+        <div class="detail-block"><small>ESPECIE Y RAZA</small><b>{{pet.species}} · {{pet.breed}}</b></div>
+        <div class="detail-block"><small>EDAD</small><b>{{pet.age}}</b></div>
         <p class="detail-demo">Clínica local de demostración. El historial clínico se implementará en otro módulo.</p>
-        <button class="button button-primary full-width" (click)="selected.set(null)">Cerrar ficha</button>
-      </aside>
-    </div>
+        <button type="button" class="button button-primary full-width" (click)="selected.set(null)">Cerrar ficha</button>
+      </ng-container>
+    </dialog>
 
-    <div class="modal-backdrop" *ngIf="formOpen()" (click)="formOpen.set(false)">
+    <div class="modal-backdrop" *ngIf="formOpen() && localClinics.canManageAgenda()" (click)="formOpen.set(false)">
       <section class="modal-card" (click)="$event.stopPropagation()">
         <button class="modal-close icon-button" aria-label="Cerrar" (click)="formOpen.set(false)"><svg lucideX [size]="18"></svg></button>
         <span class="eyebrow">NUEVO PACIENTE</span><h2>Registrar mascota</h2><p class="muted">Se guardará en la base local de demostración.</p>
@@ -70,7 +71,7 @@ interface CsvPatientPreviewRow extends PatientImportRow {
         </form>
       </section>
     </div>
-    <div class="modal-backdrop" *ngIf="importOpen()" (click)="closeImport()">
+    <div class="modal-backdrop" *ngIf="importOpen() && localClinics.isAdmin()" (click)="closeImport()">
       <section class="modal-card import-modal" role="dialog" aria-modal="true" aria-labelledby="import-title" (click)="$event.stopPropagation()">
         <button type="button" class="modal-close icon-button" aria-label="Cerrar" (click)="closeImport()"><svg lucideX [size]="18"></svg></button>
         <span class="eyebrow">IMPORTACIÓN DE DEMOSTRACIÓN</span>
@@ -86,21 +87,25 @@ interface CsvPatientPreviewRow extends PatientImportRow {
         <div class="import-warning" *ngIf="ignoredAppointmentFields().length">
           El archivo también contiene {{ignoredAppointmentFields().join(' y ')}}. Esta importación guarda propietarios y mascotas; esas columnas no se importarán como citas.
         </div>
-        <p class="import-summary" *ngIf="importRows().length">
-          {{validImportRows().length}} filas listas · {{invalidImportCount()}} con datos por corregir. Si falta la raza se usará «Mestizo».
+        <p class="import-summary" *ngIf="importRows().length" role="status">
+          {{validImportRows().length}} {{validImportRows().length === 1 ? 'fila lista' : 'filas listas'}} · {{invalidImportCount()}} por corregir.
         </p>
+        <p class="import-warning" *ngIf="invalidImportCount()">Las filas con errores se omitirán. Corrige el CSV y vuelve a seleccionarlo si quieres incluirlas.</p>
+        <button *ngIf="invalidImportCount() && validImportRows().length" type="button" class="text-button csv-review-toggle" (click)="showAllImportRows.set(!showAllImportRows())">
+          {{showAllImportRows() ? 'Mostrar solo las filas por revisar' : 'Mostrar todas las filas'}}
+        </button>
         <div class="import-preview" *ngIf="importRows().length" aria-label="Vista previa del archivo">
-          <article class="import-preview-row" *ngFor="let row of importRows()" [class.import-row-invalid]="row.errors.length > 0">
+          <article class="import-preview-row" *ngFor="let row of visibleImportRows()" [class.import-row-invalid]="row.errors.length > 0">
             <div class="import-preview-owner"><b>{{row.ownerName || 'Propietario sin nombre'}}</b><small>{{row.phone || 'Sin teléfono'}} <span *ngIf="row.email">· {{row.email}}</span></small></div>
             <div class="import-preview-pet"><b>{{row.petName || 'Mascota sin nombre'}}</b><small>{{row.species || 'Especie no especificada'}} · {{row.breed || 'Mestizo'}}</small></div>
             <small class="import-row-error" *ngIf="row.errors.length">Fila {{row.rowNumber}}: {{row.errors.join(' ')}}</small>
           </article>
         </div>
-        <p class="clinic-demo-disclaimer">Solo se importará en la clínica de prueba seleccionada. El archivo original no se modifica.</p>
+        <p class="clinic-demo-disclaimer">Destino: {{localClinics.activeClinic()?.name || 'clínica activa'}}. Si falta la raza, se usará «Mestizo».</p>
         <div class="form-actions">
           <button type="button" class="button button-outline" [disabled]="importing()" (click)="closeImport()">Cerrar</button>
           <button type="button" class="button button-primary" [disabled]="validImportRows().length === 0 || importing()" (click)="confirmImport()">
-            {{importing() ? 'Importando…' : 'Importar '+validImportRows().length+' filas válidas'}}
+            {{importing() ? 'Importando…' : 'Importar ' + validImportRows().length + (validImportRows().length === 1 ? ' fila válida' : ' filas válidas')}}
           </button>
         </div>
       </section>
@@ -111,7 +116,7 @@ interface CsvPatientPreviewRow extends PatientImportRow {
 export class PetsComponent {
   private readonly petData = inject(PetsApiService);
   private readonly ownerData = inject(OwnersApiService);
-  private readonly localClinics = inject(LocalClinicsService);
+  readonly localClinics = inject(LocalClinicsService);
   private loadedClinicId: number | null = null;
   readonly query = signal('');
   readonly selected = signal<Pet | null>(null);
@@ -120,6 +125,7 @@ export class PetsComponent {
   readonly importFilename = signal('');
   readonly importError = signal('');
   readonly importRows = signal<CsvPatientPreviewRow[]>([]);
+  readonly showAllImportRows = signal(false);
   readonly ignoredAppointmentFields = signal<string[]>([]);
   readonly importing = signal(false);
   readonly notice = signal('');
@@ -134,6 +140,10 @@ export class PetsComponent {
   });
   readonly validImportRows = computed(() => this.importRows().filter(row => row.errors.length === 0));
   readonly invalidImportCount = computed(() => this.importRows().filter(row => row.errors.length > 0).length);
+  readonly visibleImportRows = computed(() => {
+    const rows = this.importRows();
+    return this.invalidImportCount() && !this.showAllImportRows() ? rows.filter(row => row.errors.length) : rows;
+  });
 
   readonly form = new FormGroup({
     name: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.minLength(2)] }),
@@ -148,11 +158,18 @@ export class PetsComponent {
       if (clinicId === null || clinicId === this.loadedClinicId) return;
       this.loadedClinicId = clinicId;
       this.selected.set(null);
+      this.formOpen.set(false);
+      this.importOpen.set(false);
       this.refresh();
       this.ownerData.load().subscribe({
         error: () => this.loadError.set('No se pudieron cargar los propietarios para el formulario.')
       });
     });
+  }
+
+  openDetails(pet: Pet, trigger: HTMLElement): void {
+    trigger.focus();
+    this.selected.set(pet);
   }
 
   refresh(): void {
@@ -175,6 +192,7 @@ export class PetsComponent {
   }
 
   openImport(): void {
+    this.showAllImportRows.set(false);
     this.importFilename.set('');
     this.importError.set('');
     this.importRows.set([]);
@@ -191,6 +209,7 @@ export class PetsComponent {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
     if (!file) return;
+    this.showAllImportRows.set(false);
 
     this.importFilename.set(file.name);
     this.importError.set('');

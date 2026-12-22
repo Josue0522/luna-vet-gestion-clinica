@@ -1,6 +1,7 @@
 package com.lunavet.api.imports;
 
 import com.lunavet.api.clinic.ClinicContext;
+import com.lunavet.api.clinic.ClinicRole;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.HashMap;
@@ -26,6 +27,7 @@ public class GroomingImportService {
 
     @Transactional
     public GroomingImportResponse importRows(GroomingImportRequest request) {
+        clinicContext.requireRole(ClinicRole.CLINIC_ADMIN);
         long clinicId = clinicContext.clinicId();
         String timezone = jdbcTemplate.queryForObject(
                 "SELECT timezone FROM clinics WHERE id = ?", String.class, clinicId);

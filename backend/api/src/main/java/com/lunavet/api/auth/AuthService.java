@@ -90,7 +90,8 @@ public class AuthService {
                 ORDER BY m.created_at, c.id
                 """, (rs, rowNum) -> new LocalClinicResponse(
                 rs.getLong("id"), rs.getString("name"), rs.getString("timezone"), rs.getString("role")), user.id());
-        return new AuthSessionResponse(user.id(), user.fullName(), user.email(), clinics, clinicContext.clinicId());
+        return new AuthSessionResponse(user.id(), user.fullName(), user.email(), clinics,
+                clinics.isEmpty() ? null : clinicContext.clinicId());
     }
 
     private record UserIdentity(long id, String fullName, String email) {

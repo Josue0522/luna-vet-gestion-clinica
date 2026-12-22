@@ -5,6 +5,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { LucideArrowRight as ArrowRight, LucideEye as Eye, LucideEyeOff as EyeOff } from '@lucide/angular';
 import { BRAND_ASSETS } from '../../core/brand-assets';
 import { AuthApiService } from '../../core/auth-api.service';
+import { isInvitationToken } from '../../core/clinic-role';
 
 @Component({
   selector: 'lv-login',
@@ -78,6 +79,11 @@ export class LoginComponent {
     this.auth.login(email, password).subscribe({
       next: () => {
         this.loading.set(false);
+        const invitation = this.route.snapshot.fragment || '';
+        if (isInvitationToken(invitation)) {
+          void this.router.navigate(['/aceptar-invitacion'], { fragment: invitation, replaceUrl: true });
+          return;
+        }
         const returnUrl = this.route.snapshot.queryParamMap.get('returnUrl');
         const destination = returnUrl?.startsWith('/') && !returnUrl.startsWith('//') ? returnUrl : '/';
         void this.router.navigateByUrl(destination);

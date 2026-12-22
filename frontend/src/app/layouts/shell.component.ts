@@ -13,6 +13,7 @@ import {
   LucideSearch as Search,
   LucideSettings2 as Settings2,
   LucideUsers as Users,
+  LucideUsersRound as UsersRound,
   LucideX as X,
 } from '@lucide/angular';
 import { AppointmentsApiService } from '../core/appointments-api.service';
@@ -52,6 +53,7 @@ function dateKey(date: Date): string {
     Search,
     Settings2,
     Users,
+    UsersRound,
     X,
   ],
   template: `
@@ -81,6 +83,9 @@ function dateKey(date: Date): string {
           </a>
           <a routerLink="/propietarios" routerLinkActive="active">
             <svg lucideUsers [size]="19"></svg><span>Propietarios</span>
+          </a>
+          <a *ngIf="localClinics.isAdmin()" routerLink="/equipo" routerLinkActive="active">
+            <svg lucideUsersRound [size]="19"></svg><span>Equipo</span>
           </a>
         </nav>
 
@@ -155,6 +160,7 @@ function dateKey(date: Date): string {
                 <option *ngFor="let clinic of localClinics.clinics()" [ngValue]="clinic.id">{{clinic.name}}</option>
               </select>
               <button
+                *ngIf="localClinics.isAdmin()"
                 type="button"
                 class="clinic-create-button"
                 aria-label="Crear clínica ficticia de prueba"
@@ -163,6 +169,7 @@ function dateKey(date: Date): string {
                 (click)="openClinicForm()"
               ><svg lucidePlus [size]="17"></svg></button>
             </div>
+            <a *ngIf="localClinics.isAdmin()" class="icon-button mobile-team-link" routerLink="/equipo" aria-label="Equipo" title="Equipo"><svg lucideUsersRound [size]="18"></svg></a>
             <div class="notification-wrap">
               <button
                 type="button"
@@ -189,7 +196,12 @@ function dateKey(date: Date): string {
         </div>
 
         <main class="main-area">
-          <section class="page-wrap"><router-outlet /></section>
+          <section class="page-wrap">
+            <p *ngIf="!localClinics.loading() && !clinicError() && !localClinics.activeClinic()" class="panel" role="status">
+              Tu cuenta no tiene acceso a una clínica. Pide una invitación a una persona administradora.
+            </p>
+            <div [hidden]="!localClinics.activeClinic()"><router-outlet /></div>
+          </section>
         </main>
 
         <nav class="mobile-nav" aria-label="Navegación móvil">
@@ -266,6 +278,8 @@ export class ShellComponent {
 
   private readonly router = inject(Router);
   private readonly appointmentsData = inject(AppointmentsApiService);
+  private readonly searchAppointments = signal<ReturnType<AppointmentsApiService['appointments']>>([]);
+  private searchClinicRevision = -1;
   private readonly petsData = inject(PetsApiService);
   private readonly ownersData = inject(OwnersApiService);
   private loadedClinicSearchData: number | null = null;
@@ -280,11 +294,26 @@ export class ShellComponent {
       this.loadedClinicSearchData = clinicId;
       this.ownersData.load().subscribe({ error: () => undefined });
       this.petsData.load().subscribe({ error: () => undefined });
+    });
+    effect(onCleanup => {
+      const clinicId = this.localClinics.activeClinicId();
+      // Reload the search results when the agenda refreshes or changes a record.
+      this.appointmentsData.appointments();
+      if (clinicId === null) return;
       const start = new Date();
       start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
       const end = new Date(start);
       end.setDate(start.getDate() + 6);
-      this.appointmentsData.load(dateKey(start), dateKey(end)).subscribe({ error: () => undefined });
+      const revision = this.localClinics.clinicRevision;
+      if (revision !== this.searchClinicRevision) this.searchAppointments.set([]);
+      this.searchClinicRevision = revision;
+      const search = this.appointmentsData.listByDateRange(dateKey(start), dateKey(end)).subscribe({
+        next: appointments => {
+          if (revision === this.localClinics.clinicRevision) this.searchAppointments.set(appointments);
+        },
+        error: () => undefined
+      });
+      onCleanup(() => search.unsubscribe());
     });
   }
 
@@ -298,7 +327,7 @@ export class ShellComponent {
     const owners = this.ownersData.owners()
       .filter(owner => `${owner.name} ${owner.email} ${owner.phone}`.toLocaleLowerCase('es-EC').includes(query))
       .map(owner => ({ title: owner.name, detail: `${owner.pets} mascotas · ${owner.email}`, kind: 'Propietario', route: '/propietarios' }));
-    const appointments = this.appointmentsData.appointments()
+    const appointments = this.searchAppointments()
       .filter(appointment => `${appointment.pet} ${appointment.service} ${appointment.owner} ${appointment.ownerPhone}`.toLocaleLowerCase('es-EC').includes(query))
       .map(appointment => ({ title: appointment.pet, detail: `${appointment.time ?? 'Hora sin registrar'} · ${appointment.service} · ${appointment.owner}`, kind: 'Cita', route: '/agenda' }));
 
@@ -321,6 +350,7 @@ export class ShellComponent {
   }
 
   openClinicForm(): void {
+    if (!this.localClinics.isAdmin()) return;
     this.clinicError.set('');
     this.clinicName.set('');
     this.clinicFormOpen.set(true);
@@ -335,7 +365,7 @@ export class ShellComponent {
 
   selectClinic(clinicId: number | string): void {
     const id = Number(clinicId);
-    if (!Number.isSafeInteger(id) || id <= 0 || id === this.localClinics.activeClinicId()) return;
+    if (this.clinicBusy() || !Number.isSafeInteger(id) || id <= 0 || id === this.localClinics.activeClinicId()) return;
     this.clinicBusy.set(true);
     this.clinicError.set('');
     this.localClinics.select(id).subscribe({
@@ -349,7 +379,7 @@ export class ShellComponent {
 
   createClinic(): void {
     const name = this.clinicName().trim();
-    if (!name || this.clinicBusy()) return;
+    if (!name || this.clinicBusy() || !this.localClinics.isAdmin()) return;
     this.clinicBusy.set(true);
     this.clinicError.set('');
     this.localClinics.create(name).subscribe({

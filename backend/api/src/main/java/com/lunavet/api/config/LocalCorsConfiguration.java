@@ -18,7 +18,7 @@ public class LocalCorsConfiguration implements WebMvcConfigurer {
                         "http://127.0.0.1:4201",
                         "http://localhost:4201")
                 .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
-                .allowedHeaders("Accept", "Content-Type", "X-XSRF-TOKEN")
+                .allowedHeaders("Accept", "Content-Type", "X-XSRF-TOKEN", "X-LunaVet-Clinic")
                 .allowCredentials(true);
     }
 }

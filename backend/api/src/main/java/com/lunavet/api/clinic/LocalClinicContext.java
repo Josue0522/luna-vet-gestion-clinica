@@ -18,6 +18,7 @@ import org.springframework.web.server.ResponseStatusException;
 public final class LocalClinicContext implements ClinicContext {
 
     private static final String ACTIVE_CLINIC_SESSION_KEY = "lunavet.activeClinicId";
+    private static final String RESOLVED_CLINIC_REQUEST_KEY = LocalClinicContext.class.getName() + ".clinicId";
 
     private final JdbcTemplate jdbcTemplate;
 
@@ -27,11 +28,17 @@ public final class LocalClinicContext implements ClinicContext {
 
     @Override
     public long clinicId() {
+        HttpServletRequest request = request();
+        if (request.getAttribute(RESOLVED_CLINIC_REQUEST_KEY) instanceof Long clinicId) {
+            return requireExpectedClinic(request, clinicId);
+        }
         long userId = userId();
-        HttpSession session = request().getSession(true);
+        HttpSession session = request.getSession(true);
         Object selected = session.getAttribute(ACTIVE_CLINIC_SESSION_KEY);
         if (selected instanceof Number number && belongsToClinic(userId, number.longValue())) {
-            return number.longValue();
+            long clinicId = number.longValue();
+            request.setAttribute(RESOLVED_CLINIC_REQUEST_KEY, clinicId);
+            return requireExpectedClinic(request, clinicId);
         }
         session.removeAttribute(ACTIVE_CLINIC_SESSION_KEY);
         List<Long> memberships = jdbcTemplate.query(
@@ -42,7 +49,28 @@ public final class LocalClinicContext implements ClinicContext {
         }
         long firstClinicId = memberships.getFirst();
         session.setAttribute(ACTIVE_CLINIC_SESSION_KEY, firstClinicId);
-        return firstClinicId;
+        request.setAttribute(RESOLVED_CLINIC_REQUEST_KEY, firstClinicId);
+        return requireExpectedClinic(request, firstClinicId);
+    }
+
+    @Override
+    public ClinicRole role() {
+        List<ClinicRole> roles = jdbcTemplate.query(
+                "SELECT role FROM clinic_memberships WHERE user_id = ? AND clinic_id = ?",
+                (rs, index) -> ClinicRole.valueOf(rs.getString("role")), userId(), clinicId());
+        if (roles.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Tu cuenta ya no tiene acceso a esta clínica.");
+        }
+        return roles.getFirst();
+    }
+
+    private static long requireExpectedClinic(HttpServletRequest request, long clinicId) {
+        String expected = request.getHeader("X-LunaVet-Clinic");
+        if (expected != null && !expected.equals(Long.toString(clinicId))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Cambió la clínica activa de tu sesión. Vuelve a seleccionarla e inténtalo de nuevo.");
+        }
+        return clinicId;
     }
 
     @Override
@@ -65,7 +93,9 @@ public final class LocalClinicContext implements ClinicContext {
         if (!belongsToClinic(userId(), clinicId)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Clínica no encontrada en esta cuenta.");
         }
-        request().getSession(true).setAttribute(ACTIVE_CLINIC_SESSION_KEY, clinicId);
+        HttpServletRequest request = request();
+        request.getSession(true).setAttribute(ACTIVE_CLINIC_SESSION_KEY, clinicId);
+        request.setAttribute(RESOLVED_CLINIC_REQUEST_KEY, clinicId);
     }
 
     private boolean belongsToClinic(long userId, long clinicId) {

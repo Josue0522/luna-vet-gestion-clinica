@@ -1,5 +1,7 @@
 package com.lunavet.api.imports;
 
+import com.lunavet.api.clinic.ClinicContext;
+import com.lunavet.api.clinic.ClinicRole;
 import jakarta.validation.Valid;
 import java.util.List;
 import org.springframework.context.annotation.Profile;
@@ -19,14 +21,17 @@ public class PatientImportController {
     private final PatientImportService importService;
     private final GroomingImportService groomingImportService;
     private final GroomingAiService groomingAiService;
+    private final ClinicContext clinicContext;
 
     public PatientImportController(
             PatientImportService importService,
             GroomingImportService groomingImportService,
-            GroomingAiService groomingAiService) {
+            GroomingAiService groomingAiService,
+            ClinicContext clinicContext) {
         this.importService = importService;
         this.groomingImportService = groomingImportService;
         this.groomingAiService = groomingAiService;
+        this.clinicContext = clinicContext;
     }
 
     @PostMapping("/patients")
@@ -41,6 +46,7 @@ public class PatientImportController {
 
     @PostMapping(value = "/grooming/extract", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public GroomingAiExtractionResponse extractGroomingRecords(@RequestParam("files") List<MultipartFile> files) {
+        clinicContext.requireRole(ClinicRole.CLINIC_ADMIN);
         return groomingAiService.extract(files);
     }
 }

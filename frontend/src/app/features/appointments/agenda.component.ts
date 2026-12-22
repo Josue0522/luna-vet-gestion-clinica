@@ -1,7 +1,8 @@
 import { CommonModule } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
-import { Component, computed, effect, inject, signal } from '@angular/core';
+import { Component, ElementRef, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import {
   LucideCalendarDays as CalendarDays,
@@ -12,7 +13,6 @@ import {
   LucideUpload as Upload,
   LucideX as X,
 } from '@lucide/angular';
-import { take } from 'rxjs';
 import { Appointment, AppointmentStatus } from '../../core/models';
 import { AppointmentInput, AppointmentsApiService } from '../../core/appointments-api.service';
 import { LocalClinicsService } from '../../core/local-clinics.service';
@@ -26,17 +26,16 @@ import { GroomingRecordImportComponent } from './grooming-record-import.componen
   standalone: true,
   imports: [CommonModule, FormsModule, RouterLink, CalendarDays, ChevronLeft, ChevronRight, Filter, Plus, Upload, X, GroomingRecordImportComponent],
   template: `
-    <div class="page-heading">
+    <div class="page-heading agenda-page-heading">
       <div>
-        <div class="eyebrow">CLÍNICA LUNA VET <span class="demo-inline">· Agenda de demostración</span></div>
+        <div class="eyebrow">Agenda de demostración</div>
         <h1>Agenda</h1>
-        <p>Consulta las citas de la semana o revisa el historial por mes.</p>
       </div>
       <div class="agenda-heading-actions">
-        <button type="button" class="button button-outline" (click)="importOpen.set(true)">
+        <button *ngIf="clinics.isAdmin()" type="button" class="button button-outline" (click)="importOpen.set(true)">
           <svg lucideUpload [size]="16"></svg> Importar fichas
         </button>
-        <button type="button" class="button button-primary" (click)="openNewAppointment()">
+        <button *ngIf="clinics.canManageAgenda()" #newAppointmentButton type="button" class="button button-primary" (click)="openNewAppointment()">
           <svg lucidePlus [size]="17"></svg> Nueva cita
         </button>
       </div>
@@ -189,7 +188,12 @@ import { GroomingRecordImportComponent } from './grooming-record-import.componen
         <div class="detail-block" *ngIf="selected()?.observations"><small>OBSERVACIONES</small><b>{{selected()?.observations}}</b></div>
         <div class="detail-block"><small>VETERINARIO</small><b>Sin asignar</b></div>
         <p class="detail-demo">Registro de la clínica local de demostración.</p>
-        <button *ngIf="selected()?.status === 'Confirmada' || selected()?.status === 'Pendiente'" type="button" class="button button-primary full-width" (click)="startReschedule()">Reagendar cita</button>
+        <button *ngIf="clinics.canManageAgenda() && (selected()?.status === 'Confirmada' || selected()?.status === 'Pendiente')" type="button" class="button button-primary full-width" (click)="startReschedule()">Reagendar cita</button>
+        <div class="appointment-role-actions" *ngIf="statusActions().length">
+          <button *ngFor="let action of statusActions()" type="button" class="button button-outline"
+            [disabled]="statusSaving()" (click)="applyStatus(action.status)">{{action.label}}</button>
+        </div>
+        <p *ngIf="statusError()" class="field-error" role="alert">{{statusError()}}</p>
         <section *ngIf="rescheduleOpen()" class="reschedule-panel" aria-labelledby="reschedule-title">
           <h3 id="reschedule-title">Elegir nuevo horario</h3>
           <p class="muted">Servicio: {{selected()?.service}}. Solo se muestran horas libres de esta clínica.</p>
@@ -213,15 +217,17 @@ import { GroomingRecordImportComponent } from './grooming-record-import.componen
       </aside>
     </div>
 
-    <div class="modal-backdrop" *ngIf="newOpen()" (click)="newOpen.set(false)">
-      <section class="modal-card appointment-modal" role="dialog" aria-modal="true" aria-labelledby="new-appointment-title" (click)="$event.stopPropagation()">
-        <button type="button" class="modal-close icon-button" aria-label="Cerrar" (click)="newOpen.set(false)"><svg lucideX [size]="18"></svg></button>
+    <dialog #newAppointmentDialog class="modal-card appointment-modal" aria-labelledby="new-appointment-title"
+      (cancel)="$event.preventDefault(); closeNewAppointment()"
+      (click)="closeNewAppointmentFromBackdrop($event)"
+      (keydown)="keepAppointmentFocus($event)">
+        <button type="button" class="modal-close icon-button" aria-label="Cerrar" [disabled]="saving()" (click)="closeNewAppointment()"><svg lucideX [size]="18"></svg></button>
         <span class="eyebrow">CLÍNICA ACTIVA</span>
         <h2 id="new-appointment-title">Agendar una cita</h2>
         <p class="muted">La cita se guardará en la agenda de esta clínica.</p>
         <form (ngSubmit)="saveNewAppointment()">
           <label>Mascota
-            <select name="newPetId" required [(ngModel)]="newPetId">
+            <select name="newPetId" autofocus required [(ngModel)]="newPetId">
               <option [ngValue]="null">Seleccionar mascota</option>
               <option *ngFor="let pet of pets()" [ngValue]="pet.id">{{pet.name}} · {{pet.owner}}</option>
             </select>
@@ -257,23 +263,25 @@ import { GroomingRecordImportComponent } from './grooming-record-import.componen
           </p>
           <p *ngIf="formError()" class="field-error" role="alert">{{formError()}}</p>
           <div class="form-actions">
-            <button type="button" class="button button-outline" [disabled]="saving()" (click)="newOpen.set(false)">Cancelar</button>
+            <button type="button" class="button button-outline" [disabled]="saving()" (click)="closeNewAppointment()">Cancelar</button>
             <button type="submit" class="button button-primary" [disabled]="saving() || !newPetId || !newService.trim() || !newDate || !newTime">{{saving() ? 'Guardando…' : 'Guardar cita'}}</button>
           </div>
         </form>
-      </section>
-    </div>
+    </dialog>
     <lv-grooming-record-import *ngIf="importOpen()" (closed)="importOpen.set(false)" (imported)="onRecordsImported($event)"></lv-grooming-record-import>
-    <div class="toast" *ngIf="notice()">{{notice()}} <button type="button" aria-label="Cerrar aviso" (click)="notice.set('')">×</button></div>
+    <div class="toast" *ngIf="notice()"><span role="status">{{notice()}}</span> <button type="button" aria-label="Cerrar aviso" (click)="notice.set('')">×</button></div>
   `,
 })
 export class AgendaComponent {
   private readonly appointmentData = inject(AppointmentsApiService);
   private readonly petData = inject(PetsApiService);
-  private readonly clinics = inject(LocalClinicsService);
+  readonly clinics = inject(LocalClinicsService);
   private readonly scheduling = inject(SchedulingApiService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
+  private readonly queryParams = toSignal(this.route.queryParamMap);
+  private readonly newAppointmentDialog = viewChild<ElementRef<HTMLDialogElement>>('newAppointmentDialog');
+  private readonly newAppointmentButton = viewChild<ElementRef<HTMLButtonElement>>('newAppointmentButton');
 
   readonly appointments = this.appointmentData.appointments;
   readonly pets = this.petData.pets;
@@ -284,6 +292,22 @@ export class AgendaComponent {
   readonly monthWeekdays = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
   readonly filter = signal<'Todas' | AppointmentStatus>('Todas');
   readonly selected = signal<Appointment | null>(null);
+  readonly statusSaving = signal(false);
+  readonly statusError = signal('');
+  readonly statusActions = computed<{ status: AppointmentStatus; label: string }[]>(() => {
+    const status = this.selected()?.status;
+    const role = this.clinics.activeClinic()?.role;
+    const actions: { status: AppointmentStatus; label: string }[] = [];
+    if (role === 'CLINIC_ADMIN' || role === 'RECEPTIONIST') {
+      if (status === 'Pendiente') actions.push({ status: 'Confirmada', label: 'Confirmar cita' });
+      if (status === 'Pendiente' || status === 'Confirmada') actions.push({ status: 'Cancelada', label: 'Cancelar cita' });
+    }
+    if (role === 'CLINIC_ADMIN' || role === 'VETERINARIAN') {
+      if (status === 'Pendiente' || status === 'Confirmada') actions.push({ status: 'En consulta', label: 'Iniciar consulta' });
+      if (status === 'En consulta') actions.push({ status: 'Completada', label: 'Completar consulta' });
+    }
+    return actions;
+  });
   readonly newOpen = signal(false);
   readonly importOpen = signal(false);
   readonly saving = signal(false);
@@ -392,20 +416,33 @@ export class AgendaComponent {
 
   constructor() {
     effect(() => {
+      const dialog = this.newAppointmentDialog()?.nativeElement;
+      const shouldOpen = this.newOpen();
+      if (!dialog || dialog.open === shouldOpen) return;
+      if (shouldOpen) {
+        dialog.showModal();
+      } else {
+        dialog.close();
+        this.newAppointmentButton()?.nativeElement.focus();
+      }
+    });
+
+    effect(() => {
       const clinicId = this.clinics.activeClinicId();
       const [from, to] = this.rangeKey().split('|');
       if (clinicId === null) return;
       this.selected.set(null);
       this.appointmentData.load(from, to).subscribe({ error: () => undefined });
       if (clinicId !== this.loadedPetClinicId) {
+        if (this.loadedPetClinicId !== null) this.newOpen.set(false);
         this.loadedPetClinicId = clinicId;
         this.petData.load().subscribe({ error: () => this.formError.set('No se pudieron cargar las mascotas de esta clínica.') });
       }
     });
 
-    this.route.queryParamMap.pipe(take(1)).subscribe(params => {
-      if (params.get('nueva') !== '1') return;
-      this.openNewAppointment();
+    effect(() => {
+      if (!this.clinics.activeClinic() || this.queryParams()?.get('nueva') !== '1') return;
+      if (this.clinics.canManageAgenda()) untracked(() => this.openNewAppointment());
       void this.router.navigate([], {
         relativeTo: this.route,
         queryParams: { nueva: null },
@@ -475,6 +512,7 @@ export class AgendaComponent {
   }
 
   openNewAppointment(): void {
+    if (!this.clinics.canManageAgenda()) return;
     this.newPetId = this.pets()[0]?.id ?? null;
     this.newService = '';
     this.newDate = dateKey(new Date());
@@ -505,7 +543,36 @@ export class AgendaComponent {
     this.loadBookingAvailability();
   }
 
+  closeNewAppointment(): void {
+    if (!this.saving()) this.newOpen.set(false);
+  }
+
+  closeNewAppointmentFromBackdrop(event: MouseEvent): void {
+    const dialog = this.newAppointmentDialog()?.nativeElement;
+    if (!dialog || event.target !== dialog) return;
+    const { left, right, top, bottom } = dialog.getBoundingClientRect();
+    if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) {
+      this.closeNewAppointment();
+    }
+  }
+
+  keepAppointmentFocus(event: KeyboardEvent): void {
+    if (event.key !== 'Tab') return;
+    const dialog = this.newAppointmentDialog()?.nativeElement;
+    if (!dialog) return;
+    const controls = dialog.querySelectorAll<HTMLElement>('button:not(:disabled), select:not(:disabled), input:not(:disabled), a[href]');
+    const first = controls[0];
+    const last = controls[controls.length - 1];
+    if (!first || !last) return;
+    const active = dialog.ownerDocument.activeElement;
+    if (event.shiftKey ? active === first : active === last) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    }
+  }
+
   openAppointmentDetails(appointment: Appointment): void {
+    this.statusError.set('');
     this.rescheduleOpen.set(false);
     this.rescheduleError.set('');
     this.rescheduleTimes.set([]);
@@ -540,7 +607,31 @@ export class AgendaComponent {
     });
   }
 
+  applyStatus(status: AppointmentStatus): void {
+    const appointment = this.selected();
+    if (!appointment || this.statusSaving() || !this.statusActions().some(action => action.status === status)) return;
+    const revision = this.clinics.clinicRevision;
+    this.statusSaving.set(true);
+    this.statusError.set('');
+    this.appointmentData.updateStatus(appointment.id, status).subscribe({
+      next: updated => {
+        this.statusSaving.set(false);
+        if (revision === this.clinics.clinicRevision && this.selected()?.id === updated.id) {
+          this.selected.set(updated);
+          this.notice.set('Estado de la cita actualizado.');
+        }
+      },
+      error: (error: HttpErrorResponse) => {
+        this.statusSaving.set(false);
+        if (revision === this.clinics.clinicRevision && this.selected()?.id === appointment.id) {
+          this.statusError.set(error.error?.detail || 'No se pudo actualizar el estado de la cita.');
+        }
+      }
+    });
+  }
+
   startReschedule(): void {
+    if (!this.clinics.canManageAgenda()) return;
     const appointment = this.selected();
     if (!appointment || !['Confirmada', 'Pendiente'].includes(appointment.status)) return;
     this.rescheduleDate = appointment.date;

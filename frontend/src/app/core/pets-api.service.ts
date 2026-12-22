@@ -2,6 +2,8 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
 import { Observable, map, tap } from 'rxjs';
 import { API_BASE_URL } from './api-config';
+import { LatestClinicRequest, whileCurrent } from './latest-clinic-request';
+import { LocalClinicsService } from './local-clinics.service';
 import { Pet } from './models';
 
 interface PetDto {
@@ -43,13 +45,22 @@ export interface PatientImportSummary {
 @Injectable({ providedIn: 'root' })
 export class PetsApiService {
   private readonly http = inject(HttpClient);
+  private readonly clinics = inject(LocalClinicsService);
+  private readonly latestLoad = new LatestClinicRequest(() => this.clinics.clinicRevision);
   readonly pets = signal<Pet[]>([]);
 
   load(): Observable<Pet[]> {
+    const isCurrent = this.latestLoad.begin();
     this.pets.set([]);
-    return this.http.get<PetDto[]>(`${API_BASE_URL}/pets`).pipe(
-      map(pets => pets.map(toPet)),
+    return this.list().pipe(
+      whileCurrent(isCurrent),
       tap(pets => this.pets.set(pets))
+    );
+  }
+
+  list(): Observable<Pet[]> {
+    return this.http.get<PetDto[]>(`${API_BASE_URL}/pets`).pipe(
+      map(pets => pets.map(toPet))
     );
   }
 

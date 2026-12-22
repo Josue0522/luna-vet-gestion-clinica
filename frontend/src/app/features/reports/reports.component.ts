@@ -122,7 +122,7 @@ function dayDifference(from: Date, to: Date): number {
         <section class="reports-panel dashboard-panel reports-trend-panel">
           <div class="reports-panel-heading">
             <div><span class="eyebrow">MOVIMIENTO</span><h2>{{trendTitle()}}</h2><p>Citas no canceladas durante el rango elegido.</p></div>
-            <span class="reports-panel-total">{{demandAppointments().length}} citas</span>
+            <span class="reports-panel-total">{{appointmentCount(demandAppointments().length)}}</span>
           </div>
           <div class="reports-trend-chart" role="img" [attr.aria-label]="trendDescription()">
             <div class="reports-trend-column" *ngFor="let bar of trend()" [attr.title]="bar.title">
@@ -145,7 +145,7 @@ function dayDifference(from: Date, to: Date): number {
               </div>
             </div>
             <p class="reports-no-scheduled" *ngIf="!serviceDemand().length">No hay servicios para comparar.</p>
-            <div class="reports-callout" *ngIf="topService()"><span>Servicio más solicitado</span><b>{{topService()?.label}}</b><small>{{topService()?.count}} citas en el período</small></div>
+            <div class="reports-callout" *ngIf="topService()"><span>Servicio más solicitado</span><b>{{topService()?.label}}</b><small>{{appointmentCount(topService()!.count)}} en el período</small></div>
           </section>
 
           <section class="reports-panel dashboard-panel">
@@ -170,7 +170,7 @@ function dayDifference(from: Date, to: Date): number {
                 <div class="reports-bar-track"><i [style.width.%]="item.width"></i></div>
               </div>
             </div>
-            <div class="reports-callout" *ngIf="peakWeekday()"><span>Día con más citas</span><b>{{peakWeekday()?.label}}</b><small>{{peakWeekday()?.count}} citas no canceladas</small></div>
+            <div class="reports-callout" *ngIf="peakWeekday()"><span>Día con más citas</span><b>{{peakWeekday()?.label}}</b><small>{{appointmentCount(peakWeekday()!.count, 'cita no cancelada', 'citas no canceladas')}}</small></div>
           </section>
 
           <section class="reports-panel dashboard-panel">
@@ -184,7 +184,7 @@ function dayDifference(from: Date, to: Date): number {
               </div>
             </div>
             <div class="reports-no-scheduled" *ngIf="!hourDemand().length">Las citas de este período no tienen horas registradas.</div>
-            <div class="reports-callout" *ngIf="peakHour()"><span>Hora más concurrida</span><b>{{peakHour()?.label}}</b><small>{{peakHour()?.count}} citas con hora registrada</small></div>
+            <div class="reports-callout" *ngIf="peakHour()"><span>Hora más concurrida</span><b>{{peakHour()?.label}}</b><small>{{appointmentCount(peakHour()!.count)}} con hora registrada</small></div>
           </section>
         </div>
 
@@ -251,7 +251,7 @@ export class ReportsComponent {
     }
     const max = Math.max(1, ...counts.values());
     return [...counts.entries()]
-      .map(([label, count]) => ({ label, count, width: Math.max(5, Math.round((count / max) * 100)), title: `${label}: ${count} citas` }))
+      .map(([label, count]) => ({ label, count, width: Math.max(5, Math.round((count / max) * 100)), title: `${label}: ${this.appointmentCount(count)}` }))
       .sort((left, right) => right.count - left.count || left.label.localeCompare(right.label, 'es'))
       .slice(0, 6);
   });
@@ -265,7 +265,7 @@ export class ReportsComponent {
     const max = Math.max(1, ...counts.values());
     return WEEKDAYS.map(day => {
       const count = counts.get(day.key) ?? 0;
-      return { label: day.label, count, width: count ? Math.max(5, Math.round((count / max) * 100)) : 0, title: `${day.label}: ${count} citas no canceladas` };
+      return { label: day.label, count, width: count ? Math.max(5, Math.round((count / max) * 100)) : 0, title: `${day.label}: ${this.appointmentCount(count, 'cita no cancelada', 'citas no canceladas')}` };
     });
   });
   readonly peakWeekday = computed(() => this.weekdayDemand().filter(item => item.count).sort((a, b) => b.count - a.count)[0] ?? null);
@@ -284,7 +284,7 @@ export class ReportsComponent {
       .slice(0, 6)
       .map(([hour, count]) => {
         const label = `${String(hour).padStart(2, '0')}:00`;
-        return { label, count, width: Math.max(5, Math.round((count / max) * 100)), title: `${label}–${String(hour).padStart(2, '0')}:59: ${count} citas` };
+        return { label, count, width: Math.max(5, Math.round((count / max) * 100)), title: `${label}–${String(hour).padStart(2, '0')}:59: ${this.appointmentCount(count)}` };
       });
   });
   readonly peakHour = computed(() => this.hourDemand()[0] ?? null);
@@ -302,7 +302,7 @@ export class ReportsComponent {
         const count = demand.filter(item => item.date === key).length;
         counts.push({
           label: String(date.getDate()),
-          title: `${this.formatDate(key)}: ${count} citas`,
+          title: `${this.formatDate(key)}: ${this.appointmentCount(count)}`,
           count,
         });
       }
@@ -314,7 +314,7 @@ export class ReportsComponent {
         const count = demand.filter(item => item.date.startsWith(monthKey)).length;
         const label = new Intl.DateTimeFormat('es-EC', { month: 'short' }).format(cursor).replace('.', '');
         const title = new Intl.DateTimeFormat('es-EC', { month: 'long', year: 'numeric' }).format(cursor);
-        counts.push({ label: label.charAt(0).toLocaleUpperCase('es-EC') + label.slice(1), title: `${title}: ${count} citas`, count });
+        counts.push({ label: label.charAt(0).toLocaleUpperCase('es-EC') + label.slice(1), title: `${title}: ${this.appointmentCount(count)}`, count });
         cursor.setMonth(cursor.getMonth() + 1);
       }
     }
@@ -330,6 +330,10 @@ export class ReportsComponent {
     ? 'Citas por día'
     : 'Citas por mes');
   readonly trendDescription = computed(() => this.trend().map(item => item.title).join('. '));
+
+  appointmentCount(count: number, singular = 'cita', plural = 'citas'): string {
+    return `${count} ${count === 1 ? singular : plural}`;
+  }
 
   constructor() {
     effect(() => {

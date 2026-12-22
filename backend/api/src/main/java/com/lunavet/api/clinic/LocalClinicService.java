@@ -2,11 +2,9 @@ package com.lunavet.api.clinic;
 
 import java.util.List;
 import org.springframework.context.annotation.Profile;
-import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
 @Service
 @Profile("local")
@@ -35,12 +33,12 @@ public class LocalClinicService {
                 (rs, rowNum) -> new LocalClinicResponse(
                         rs.getLong("id"), rs.getString("name"), rs.getString("timezone"), rs.getString("role")),
                 userId);
-        return new LocalClinicWorkspaceResponse(clinics, clinicContext.clinicId());
+        return new LocalClinicWorkspaceResponse(clinics, clinics.isEmpty() ? null : clinicContext.clinicId());
     }
 
     @Transactional
     public LocalClinicWorkspaceResponse create(CreateLocalClinicRequest request) {
-        requireClinicAdmin();
+        clinicContext.requireRole(ClinicRole.CLINIC_ADMIN);
         String name = request.name().trim();
         String timezone = request.timezone() == null || request.timezone().isBlank()
                 ? DEFAULT_TIMEZONE
@@ -62,13 +60,4 @@ public class LocalClinicService {
         return getWorkspace();
     }
 
-    private void requireClinicAdmin() {
-        Integer count = jdbcTemplate.queryForObject("""
-                SELECT COUNT(*) FROM clinic_memberships
-                WHERE user_id = ? AND clinic_id = ? AND role = 'CLINIC_ADMIN'
-                """, Integer.class, clinicContext.userId(), clinicContext.clinicId());
-        if (count == null || count == 0) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Solo una administradora puede agregar clínicas.");
-        }
-    }
 }

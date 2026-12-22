@@ -1,6 +1,7 @@
 package com.lunavet.api.owners;
 
 import com.lunavet.api.clinic.ClinicContext;
+import com.lunavet.api.clinic.ClinicRole;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
@@ -57,6 +58,7 @@ public class OwnerService {
 
     @Transactional
     public OwnerResponse create(OwnerRequest request) {
+        clinicContext.requireRole(ClinicRole.CLINIC_ADMIN, ClinicRole.RECEPTIONIST);
         Long id = jdbcTemplate.queryForObject("""
                 INSERT INTO owners (clinic_id, full_name, phone, email)
                 VALUES (?, ?, ?, ?)
@@ -68,6 +70,7 @@ public class OwnerService {
 
     @Transactional
     public OwnerResponse update(long id, OwnerRequest request) {
+        clinicContext.requireRole(ClinicRole.CLINIC_ADMIN, ClinicRole.RECEPTIONIST);
         int updated = jdbcTemplate.update("""
                 UPDATE owners
                 SET full_name = ?, phone = ?, email = ?
@@ -82,6 +85,7 @@ public class OwnerService {
 
     @Transactional
     public void delete(long id) {
+        clinicContext.requireRole(ClinicRole.CLINIC_ADMIN);
         if (!exists(id)) {
             throw notFound();
         }
